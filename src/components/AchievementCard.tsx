@@ -1,0 +1,133 @@
+import React from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
+import { Colors } from '../assets/colors';
+import { Typography } from '../assets/typography';
+import { Achievement } from '../utils/achievementChecker';
+import { formatDistanceShort } from '../utils/distanceFormatter';
+
+interface AchievementCardProps {
+  achievement: Achievement;
+  totalMeters: number;
+  isUnlocked: boolean;
+  onPress?: () => void;
+}
+
+const AchievementCard: React.FC<AchievementCardProps> = ({
+  achievement,
+  totalMeters,
+  isUnlocked,
+  onPress,
+}) => {
+  const progress = Math.min((totalMeters / achievement.targetMeters) * 100, 100);
+  const remaining = Math.max(achievement.targetMeters - totalMeters, 0);
+
+  return (
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85} style={styles.wrapper}>
+      <LinearGradient
+        colors={isUnlocked ? achievement.color : [Colors.bgCard, Colors.bgCardHover]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.card, !isUnlocked && styles.locked]}
+      >
+        {/* Icon */}
+        <View style={[styles.iconWrap, isUnlocked && styles.iconWrapUnlocked]}>
+          <Text style={styles.icon}>{achievement.icon}</Text>
+        </View>
+
+        {/* Info */}
+        <View style={styles.info}>
+          <Text style={[Typography.h4, styles.title, isUnlocked && styles.titleUnlocked]}>
+            {achievement.title}
+          </Text>
+          <Text style={[Typography.caption, styles.desc]}>{achievement.description}</Text>
+
+          {/* Progress bar */}
+          <View style={styles.progressBg}>
+            <LinearGradient
+              colors={isUnlocked ? achievement.color : [Colors.primary, Colors.cyan]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.progressFill, { width: `${progress}%` }]}
+            />
+          </View>
+
+          <View style={styles.progressRow}>
+            <Text style={[Typography.caption, styles.progressText]}>
+              {isUnlocked ? '✓ Unlocked!' : `${formatDistanceShort(remaining)} to go`}
+            </Text>
+            <Text style={[Typography.caption, styles.progressText]}>
+              {progress.toFixed(0)}%
+            </Text>
+          </View>
+        </View>
+      </LinearGradient>
+    </TouchableOpacity>
+  );
+};
+
+const styles = StyleSheet.create({
+  wrapper: {
+    marginBottom: 12,
+  },
+  card: {
+    borderRadius: 20,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  locked: {
+    opacity: 0.75,
+  },
+  iconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconWrapUnlocked: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  icon: {
+    fontSize: 26,
+  },
+  info: {
+    flex: 1,
+    gap: 4,
+  },
+  title: {
+    color: Colors.textSecondary,
+  },
+  titleUnlocked: {
+    color: Colors.textPrimary,
+  },
+  desc: {
+    color: Colors.textMuted,
+    marginBottom: 8,
+  },
+  progressBg: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  progressRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  progressText: {
+    color: Colors.textMuted,
+  },
+});
+
+export default AchievementCard;
