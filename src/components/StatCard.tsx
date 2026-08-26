@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../assets/colors';
-import { Typography } from '../assets/typography';
 
 interface StatCardProps {
   title: string;
@@ -10,11 +9,10 @@ interface StatCardProps {
   unit?: string;
   subtitle?: string;
   icon?: string;
-  gradient?: readonly string[];
+  gradient?: [string, string, ...string[]];
   onPress?: () => void;
   style?: object;
 }
-
 
 const StatCard: React.FC<StatCardProps> = ({
   title,
@@ -26,23 +24,25 @@ const StatCard: React.FC<StatCardProps> = ({
   onPress,
   style,
 }) => {
+  const gradientColors: [string, string, ...string[]] = gradient ?? [Colors.bgCard, Colors.bgCardHover];
+
   const content = (
     <LinearGradient
-      colors={gradient ?? [Colors.bgCard, Colors.bgCardHover]}
+      colors={gradientColors}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={[styles.card, style]}
     >
       <View style={styles.header}>
         {icon && <Text style={styles.icon}>{icon}</Text>}
-        <Text style={[Typography.label, styles.title]}>{title}</Text>
+        <Text style={styles.title}>{title}</Text>
       </View>
       <View style={styles.valueRow}>
-        <Text style={[Typography.display, styles.value]}>{value}</Text>
-        {unit && <Text style={[Typography.bodySmall, styles.unit]}>{unit}</Text>}
+        <Text style={styles.value}>{value}</Text>
+        {unit && <Text style={styles.unit}>{unit}</Text>}
       </View>
       {subtitle && (
-        <Text style={[Typography.caption, styles.subtitle]}>{subtitle}</Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
       )}
     </LinearGradient>
   );
@@ -74,6 +74,8 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   title: {
+    fontSize: 12,
+    fontWeight: '800',
     color: Colors.textSecondary,
     flex: 1,
   },
@@ -83,13 +85,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   value: {
+    fontSize: 24,
+    fontWeight: '900',
     color: Colors.textPrimary,
   },
   unit: {
+    fontSize: 12,
+    fontWeight: '700',
     color: Colors.textSecondary,
-    paddingBottom: 6,
+    paddingBottom: 4,
   },
   subtitle: {
+    fontSize: 11,
     color: Colors.textMuted,
     marginTop: 6,
   },

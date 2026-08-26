@@ -3,10 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '../assets/colors';
-import { Typography } from '../assets/typography';
 import { Achievement } from '../utils/achievementChecker';
 import { formatDistanceShort } from '../utils/distanceFormatter';
-
 
 interface AchievementCardProps {
   achievement: Achievement;
@@ -29,31 +27,35 @@ const AchievementCard: React.FC<AchievementCardProps> = ({
     if (onPress) onPress();
   };
 
+  const bgColors: [string, string, ...string[]] = isUnlocked
+    ? [achievement.color[0] || Colors.vibrantRed, achievement.color[1] || Colors.charcoal]
+    : [Colors.bgCard, Colors.bgCardHover];
+
+  const fillColors: [string, string, ...string[]] = isUnlocked
+    ? [achievement.color[0] || Colors.vibrantRed, achievement.color[1] || Colors.charcoal]
+    : [Colors.primary, Colors.cyan];
+
   return (
     <TouchableOpacity onPress={handlePress} activeOpacity={0.85} style={styles.wrapper}>
-
       <LinearGradient
-        colors={isUnlocked ? achievement.color : [Colors.bgCard, Colors.bgCardHover]}
+        colors={bgColors}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[styles.card, !isUnlocked && styles.locked]}
       >
-        {/* Icon */}
         <View style={[styles.iconWrap, isUnlocked && styles.iconWrapUnlocked]}>
           <Text style={styles.icon}>{achievement.icon}</Text>
         </View>
 
-        {/* Info */}
         <View style={styles.info}>
-          <Text style={[Typography.h4, styles.title, isUnlocked && styles.titleUnlocked]}>
+          <Text style={[styles.title, isUnlocked && styles.titleUnlocked]}>
             {achievement.title}
           </Text>
-          <Text style={[Typography.caption, styles.desc]}>{achievement.description}</Text>
+          <Text style={styles.desc}>{achievement.description}</Text>
 
-          {/* Progress bar */}
           <View style={styles.progressBg}>
             <LinearGradient
-              colors={isUnlocked ? achievement.color : [Colors.primary, Colors.cyan]}
+              colors={fillColors}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={[styles.progressFill, { width: `${progress}%` }]}
@@ -61,10 +63,10 @@ const AchievementCard: React.FC<AchievementCardProps> = ({
           </View>
 
           <View style={styles.progressRow}>
-            <Text style={[Typography.caption, styles.progressText]}>
+            <Text style={styles.progressText}>
               {isUnlocked ? '✓ Unlocked!' : `${formatDistanceShort(remaining)} to go`}
             </Text>
-            <Text style={[Typography.caption, styles.progressText]}>
+            <Text style={styles.progressText}>
               {progress.toFixed(0)}%
             </Text>
           </View>
@@ -109,12 +111,15 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   title: {
+    fontSize: 16,
+    fontWeight: '800',
     color: Colors.textSecondary,
   },
   titleUnlocked: {
     color: Colors.textPrimary,
   },
   desc: {
+    fontSize: 12,
     color: Colors.textMuted,
     marginBottom: 8,
   },
@@ -134,6 +139,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   progressText: {
+    fontSize: 11,
     color: Colors.textMuted,
   },
 });

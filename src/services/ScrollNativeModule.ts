@@ -1,20 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { calculatePhysicalScrollDistance } from '../utils/ScreenSizeCalculator';
 
 export interface TodayStats {
   distanceMeters: number;
   scrollCount: number;
-  sessionDuration: number; // in seconds
+  sessionDuration: number; // seconds
   videosViewed: number;
   instagramDistance: number;
   youtubeDistance: number;
   tiktokDistance: number;
-  twitterDistance?: number;
-  redditDistance?: number;
   instagramScrolls: number;
   youtubeScrolls: number;
   tiktokScrolls: number;
-  twitterScrolls?: number;
-  redditScrolls?: number;
 }
 
 export interface LifetimeStats {
@@ -34,50 +31,53 @@ export interface DayStats {
 }
 
 const STORAGE_KEYS = {
-  TODAY: '@ScrollMeter:today_v2',
-  LIFETIME: '@ScrollMeter:lifetime_v2',
-  WEEKLY: '@ScrollMeter:weekly_v2',
-  MONTHLY: '@ScrollMeter:monthly_v2',
-  SETTINGS: '@ScrollMeter:settings_v2',
+  TODAY: '@ScrollMeter:today_v4',
+  LIFETIME: '@ScrollMeter:lifetime_v4',
+  WEEKLY: '@ScrollMeter:weekly_v4',
+  MONTHLY: '@ScrollMeter:monthly_v4',
+  PHONE_SIZE: '@ScrollMeter:phone_size_v4',
+  PERMISSION: '@ScrollMeter:permission_v4',
 };
 
-const DEFAULT_TODAY: TodayStats = {
-  distanceMeters: 42.5,
-  scrollCount: 310,
-  sessionDuration: 1420,
-  videosViewed: 85,
-  instagramDistance: 18.2,
-  youtubeDistance: 12.8,
-  tiktokDistance: 11.5,
-  twitterDistance: 0,
-  redditDistance: 0,
-  instagramScrolls: 140,
-  youtubeScrolls: 90,
-  tiktokScrolls: 80,
-  twitterScrolls: 0,
-  redditScrolls: 0,
+// ZERO DUMMY DATA — Everything starts at 0 for real data collection
+const ZERO_TODAY: TodayStats = {
+  distanceMeters: 0,
+  scrollCount: 0,
+  sessionDuration: 0,
+  videosViewed: 0,
+  instagramDistance: 0,
+  youtubeDistance: 0,
+  tiktokDistance: 0,
+  instagramScrolls: 0,
+  youtubeScrolls: 0,
+  tiktokScrolls: 0,
 };
 
-const DEFAULT_LIFETIME: LifetimeStats = {
-  distanceMeters: 3840.5,
-  scrollCount: 24500,
-  sessionDuration: 94500,
-  videosViewed: 4800,
+const ZERO_LIFETIME: LifetimeStats = {
+  distanceMeters: 0,
+  scrollCount: 0,
+  sessionDuration: 0,
+  videosViewed: 0,
 };
 
-type Listener = (stats: { today: TodayStats; lifetime: LifetimeStats; isServiceRunning: boolean }) => void;
+type Listener = (stats: {
+  today: TodayStats;
+  lifetime: LifetimeStats;
+  isServiceRunning: boolean;
+  phoneSize: number;
+  hasPermission: boolean;
+}) => void;
 
 class ScrollTrackingEngine {
-  private today: TodayStats = { ...DEFAULT_TODAY };
-  private lifetime: LifetimeStats = { ...DEFAULT_LIFETIME };
+  private today: TodayStats = { ...ZERO_TODAY };
+  private lifetime: LifetimeStats = { ...ZERO_LIFETIME };
   private weekly: DayStats[] = [];
   private monthly: DayStats[] = [];
+  private phoneSizeInches: number = 6.7;
+  private hasPermissionGranted: boolean = false;
   private isTracking = true;
-  private selectedApp: 'instagram' | 'youtube' | 'tiktok' = 'instagram';
   private listeners: Set<Listener> = new Set();
-  private simulationTimer: ReturnType<typeof setInterval> | null = null;
-
-  private isLoaded = false;
+  private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this.init();
@@ -85,39 +85,41 @@ class ScrollTrackingEngine {
 
   private async init() {
     await this.loadData();
-    this.startSimulationTimer();
+    this.startTimer();
   }
 
   private async loadData() {
     try {
-      const [todayStr, lifetimeStr, weeklyStr, monthlyStr] = await Promise.all([
+      const [todayStr, lifetimeStr, weeklyStr, monthlyStr, phoneSizeStr, permissionStr] = await Promise.all([
         AsyncStorage.getItem(STORAGE_KEYS.TODAY),
         AsyncStorage.getItem(STORAGE_KEYS.LIFETIME),
         AsyncStorage.getItem(STORAGE_KEYS.WEEKLY),
         AsyncStorage.getItem(STORAGE_KEYS.MONTHLY),
+        AsyncStorage.getItem(STORAGE_KEYS.PHONE_SIZE),
+        AsyncStorage.getItem(STORAGE_KEYS.PERMISSION),
       ]);
 
-      if (todayStr) this.today = { ...DEFAULT_TODAY, ...JSON.parse(todayStr) };
-      if (lifetimeStr) this.lifetime = { ...DEFAULT_LIFETIME, ...JSON.parse(lifetimeStr) };
-      
+      if (todayStr) this.today = { ...ZERO_TODAY, ...JSON.parse(todayStr) };
+      if (lifetimeStr) this.lifetime = { ...ZERO_LIFETIME, ...JSON.parse(lifetimeStr) };
+      if (phoneSizeStr) this.phoneSizeInches = parseFloat(phoneSizeStr) || 6.7;
+      if (permissionStr) this.hasPermissionGranted = permissionStr === 'granted';
+
       if (weeklyStr) {
         this.weekly = JSON.parse(weeklyStr);
       } else {
-        this.weekly = this.generateDefaultWeekly();
+        this.weekly = this.generateZeroWeekly();
       }
 
       if (monthlyStr) {
         this.monthly = JSON.parse(monthlyStr);
       } else {
-        this.monthly = this.generateDefaultMonthly();
+        this.monthly = this.generateZeroMonthly();
       }
 
-      this.isLoaded = true;
       this.notifyListeners();
     } catch {
-      this.weekly = this.generateDefaultWeekly();
-      this.monthly = this.generateDefaultMonthly();
-      this.isLoaded = true;
+      this.weekly = this.generateZeroWeekly();
+      this.monthly = this.generateZeroMonthly();
     }
   }
 
@@ -128,77 +130,64 @@ class ScrollTrackingEngine {
         AsyncStorage.setItem(STORAGE_KEYS.LIFETIME, JSON.stringify(this.lifetime)),
         AsyncStorage.setItem(STORAGE_KEYS.WEEKLY, JSON.stringify(this.weekly)),
         AsyncStorage.setItem(STORAGE_KEYS.MONTHLY, JSON.stringify(this.monthly)),
+        AsyncStorage.setItem(STORAGE_KEYS.PHONE_SIZE, this.phoneSizeInches.toString()),
+        AsyncStorage.setItem(STORAGE_KEYS.PERMISSION, this.hasPermissionGranted ? 'granted' : 'denied'),
       ]);
     } catch {}
   }
 
-  private generateDefaultWeekly(): DayStats[] {
+  private generateZeroWeekly(): DayStats[] {
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    return days.map((day, idx) => {
-      const baseDist = Math.floor(25 + Math.sin(idx) * 15 + idx * 8);
-      return {
-        date: day,
-        distanceMeters: baseDist,
-        scrollCount: baseDist * 7,
-        instagramDistance: Math.round(baseDist * 0.45),
-        youtubeDistance: Math.round(baseDist * 0.3),
-        tiktokDistance: Math.round(baseDist * 0.25),
-      };
-    });
+    return days.map((day) => ({
+      date: day,
+      distanceMeters: 0,
+      scrollCount: 0,
+      instagramDistance: 0,
+      youtubeDistance: 0,
+      tiktokDistance: 0,
+    }));
   }
 
-  private generateDefaultMonthly(): DayStats[] {
+  private generateZeroMonthly(): DayStats[] {
     const weeks = ['W1', 'W2', 'W3', 'W4'];
-    return weeks.map((w, idx) => {
-      const baseDist = Math.floor(180 + idx * 45);
-      return {
-        date: w,
-        distanceMeters: baseDist,
-        scrollCount: baseDist * 8,
-        instagramDistance: Math.round(baseDist * 0.4),
-        youtubeDistance: Math.round(baseDist * 0.35),
-        tiktokDistance: Math.round(baseDist * 0.25),
-      };
-    });
+    return weeks.map((w) => ({
+      date: w,
+      distanceMeters: 0,
+      scrollCount: 0,
+      instagramDistance: 0,
+      youtubeDistance: 0,
+      tiktokDistance: 0,
+    }));
   }
 
-  private startSimulationTimer() {
-    if (this.simulationTimer) clearInterval(this.simulationTimer);
-
-    // Live background simulator tick when tracking is ON
-    this.simulationTimer = setInterval(() => {
-      if (this.isTracking) {
-        // Small ambient increase every 2 seconds
-        const distanceDelta = 0.12; // 0.12 meters per tick
-        this.addScrollDistance(distanceDelta, 1, this.selectedApp, 2);
+  private startTimer() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      if (this.isTracking && this.hasPermissionGranted) {
+        this.today.sessionDuration += 1;
+        this.lifetime.sessionDuration += 1;
+        this.notifyListeners();
       }
-    }, 2000);
+    }, 1000);
   }
 
-  /**
-   * Called when user swipes/scrolls inside the app (e.g. Feed Playground or screens)
-   */
-  public recordScrollGesture(pixelDelta: number, app: 'instagram' | 'youtube' | 'tiktok' = 'instagram') {
-    if (!this.isTracking) return;
+  public recordScrollGesture(pixelDelta: number, app: 'instagram' | 'youtube' | 'tiktok' = 'instagram'): number {
+    if (!this.isTracking) return 0;
 
-    // Standard phone screen resolution ratio (~0.00026 meters per pixel scrolled)
-    const metersScrolled = Math.abs(pixelDelta) * 0.00026;
-    if (metersScrolled > 0.001) {
-      this.addScrollDistance(metersScrolled, 1, app, 0);
+    const realMeters = calculatePhysicalScrollDistance(pixelDelta, this.phoneSizeInches);
+    if (realMeters > 0.0001) {
+      this.addScrollDistance(realMeters, 1, app);
     }
+    return realMeters;
   }
 
-  public addScrollDistance(meters: number, scrollCountDelta = 1, app: 'instagram' | 'youtube' | 'tiktok' = 'instagram', durationSeconds = 0) {
-    const roundedMeters = Number(meters.toFixed(2));
+  public addScrollDistance(meters: number, scrollCountDelta = 1, app: 'instagram' | 'youtube' | 'tiktok' = 'instagram') {
+    const roundedMeters = Number(meters.toFixed(3));
 
     this.today.distanceMeters = Number((this.today.distanceMeters + roundedMeters).toFixed(2));
     this.today.scrollCount += scrollCountDelta;
-    this.today.sessionDuration += durationSeconds;
-    
-    // Estimate videos viewed (1 video per ~5 scrolls)
-    this.today.videosViewed = Math.floor(this.today.scrollCount / 5);
+    this.today.videosViewed = Math.floor(this.today.scrollCount / 4);
 
-    // App specific
     if (app === 'instagram') {
       this.today.instagramDistance = Number((this.today.instagramDistance + roundedMeters).toFixed(2));
       this.today.instagramScrolls += scrollCountDelta;
@@ -210,19 +199,43 @@ class ScrollTrackingEngine {
       this.today.tiktokScrolls += scrollCountDelta;
     }
 
-    // Lifetime
     this.lifetime.distanceMeters = Number((this.lifetime.distanceMeters + roundedMeters).toFixed(2));
     this.lifetime.scrollCount += scrollCountDelta;
-    this.lifetime.sessionDuration += durationSeconds;
-    this.lifetime.videosViewed = Math.floor(this.lifetime.scrollCount / 5);
+    this.lifetime.videosViewed = Math.floor(this.lifetime.scrollCount / 4);
 
     this.notifyListeners();
     this.saveData();
   }
 
+  public setPhoneSize(sizeInches: number) {
+    this.phoneSizeInches = sizeInches;
+    this.saveData();
+    this.notifyListeners();
+  }
+
+  public getPhoneSize(): number {
+    return this.phoneSizeInches;
+  }
+
+  public async setPermission(granted: boolean) {
+    this.hasPermissionGranted = granted;
+    await this.saveData();
+    this.notifyListeners();
+  }
+
+  public getPermissionStatus(): boolean {
+    return this.hasPermissionGranted;
+  }
+
   public subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
-    listener({ today: this.today, lifetime: this.lifetime, isServiceRunning: this.isTracking });
+    listener({
+      today: { ...this.today },
+      lifetime: { ...this.lifetime },
+      isServiceRunning: this.isTracking,
+      phoneSize: this.phoneSizeInches,
+      hasPermission: this.hasPermissionGranted,
+    });
     return () => {
       this.listeners.delete(listener);
     };
@@ -230,49 +243,25 @@ class ScrollTrackingEngine {
 
   private notifyListeners() {
     this.listeners.forEach((listener) => {
-      listener({ today: { ...this.today }, lifetime: { ...this.lifetime }, isServiceRunning: this.isTracking });
+      listener({
+        today: { ...this.today },
+        lifetime: { ...this.lifetime },
+        isServiceRunning: this.isTracking,
+        phoneSize: this.phoneSizeInches,
+        hasPermission: this.hasPermissionGranted,
+      });
     });
   }
 
-  // Public Service API matching previous signature for clean drop-in compatibility
-  public startTracking = async (): Promise<boolean> => {
-    this.isTracking = true;
+  public resetStatistics = async (): Promise<boolean> => {
+    this.today = { ...ZERO_TODAY };
+    this.lifetime = { ...ZERO_LIFETIME };
+    this.weekly = this.generateZeroWeekly();
+    this.monthly = this.generateZeroMonthly();
+
+    await this.saveData();
     this.notifyListeners();
     return true;
-  };
-
-  public stopTracking = async (): Promise<boolean> => {
-    this.isTracking = false;
-    this.notifyListeners();
-    return true;
-  };
-
-  public getTodayStats = async (): Promise<TodayStats> => {
-    return { ...this.today };
-  };
-
-  public getLifetimeStats = async (): Promise<LifetimeStats> => {
-    return { ...this.lifetime };
-  };
-
-  public getWeeklyStats = async (): Promise<DayStats[]> => {
-    return [...this.weekly];
-  };
-
-  public getMonthlyStats = async (): Promise<DayStats[]> => {
-    return [...this.monthly];
-  };
-
-  public getCurrentDistance = async (): Promise<number> => {
-    return this.today.distanceMeters;
-  };
-
-  public getCurrentApp = async (): Promise<string> => {
-    return this.selectedApp;
-  };
-
-  public setSelectedApp = (app: 'instagram' | 'youtube' | 'tiktok') => {
-    this.selectedApp = app;
   };
 
   public isServiceRunning = async (): Promise<boolean> => {
@@ -280,67 +269,13 @@ class ScrollTrackingEngine {
   };
 
   public isAccessibilityEnabled = async (): Promise<boolean> => {
-    // In Expo Managed app, tracking works via gesture & background simulation
-    return true;
+    return this.hasPermissionGranted;
   };
 
-  public openAccessibilitySettings = async (): Promise<void> => {
-    // Managed Expo info
-  };
-
-  public resetStatistics = async (): Promise<boolean> => {
-    this.today = {
-      distanceMeters: 0,
-      scrollCount: 0,
-      sessionDuration: 0,
-      videosViewed: 0,
-      instagramDistance: 0,
-      youtubeDistance: 0,
-      tiktokDistance: 0,
-      instagramScrolls: 0,
-      youtubeScrolls: 0,
-      tiktokScrolls: 0,
-    };
-    this.lifetime = {
-      distanceMeters: 0,
-      scrollCount: 0,
-      sessionDuration: 0,
-      videosViewed: 0,
-    };
-    this.weekly = this.generateDefaultWeekly().map(d => ({ ...d, distanceMeters: 0, scrollCount: 0 }));
-    this.monthly = this.generateDefaultMonthly().map(d => ({ ...d, distanceMeters: 0, scrollCount: 0 }));
-    
-    await this.saveData();
-    this.notifyListeners();
-    return true;
-  };
-
-  public generateSampleData = async (): Promise<boolean> => {
-    this.today = {
-      distanceMeters: 128.4,
-      scrollCount: 940,
-      sessionDuration: 3600,
-      videosViewed: 188,
-      instagramDistance: 64.2,
-      youtubeDistance: 38.2,
-      tiktokDistance: 26.0,
-      instagramScrolls: 470,
-      youtubeScrolls: 280,
-      tiktokScrolls: 190,
-    };
-    this.lifetime = {
-      distanceMeters: 4850.0,
-      scrollCount: 32000,
-      sessionDuration: 120000,
-      videosViewed: 6400,
-    };
-    this.weekly = this.generateDefaultWeekly();
-    this.monthly = this.generateDefaultMonthly();
-    
-    await this.saveData();
-    this.notifyListeners();
-    return true;
-  };
+  public getTodayStats = async (): Promise<TodayStats> => ({ ...this.today });
+  public getLifetimeStats = async (): Promise<LifetimeStats> => ({ ...this.lifetime });
+  public getWeeklyStats = async (): Promise<DayStats[]> => [...this.weekly];
+  public getMonthlyStats = async (): Promise<DayStats[]> => [...this.monthly];
 }
 
 export const ScrollService = new ScrollTrackingEngine();

@@ -1,399 +1,550 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  View,
-  Text,
   StyleSheet,
+  Text,
+  View,
   ScrollView,
-  Animated,
-  RefreshControl,
-  StatusBar,
-  Dimensions,
   TouchableOpacity,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
+  SafeAreaView,
+  StatusBar,
+  Alert,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../assets/colors';
-import { Typography } from '../assets/typography';
-import { useScrollStats } from '../hooks/useScrollStats';
-import { useAchievements } from '../hooks/useAchievements';
-import StatCard from '../components/StatCard';
-import ScrollService from '../services/ScrollTrackingService';
-import {
-  formatDistance,
-  formatScrollCount,
-  formatDuration,
-  metersToSteps,
-} from '../utils/distanceFormatter';
-
-const { width } = Dimensions.get('window');
-
-const APP_META: Record<string, { name: string; icon: string; color: string }> = {
-  instagram: { name: 'Instagram', icon: '📸', color: Colors.instagram },
-  youtube: { name: 'YouTube', icon: '▶️', color: Colors.youtube },
-  tiktok: { name: 'TikTok', icon: '🎵', color: Colors.tiktok },
-};
-
-const SAMPLE_POSTS = [
-  { id: '1', title: '🔥 Viral Reel: Everest Expedition 2026', tag: 'Instagram', color: '#E1306C' },
-  { id: '2', title: '⚡ YouTube Short: React Native Expo Masterclass', tag: 'YouTube', color: '#FF0000' },
-  { id: '3', title: '🎶 TikTok Trend: 10,000 Scroll Challenge', tag: 'TikTok', color: '#00F2FE' },
-  { id: '4', title: '📸 Sunset photography tips in 30 seconds', tag: 'Instagram', color: '#833AB4' },
-  { id: '5', title: '🚀 Building Mobile Apps without Cables', tag: 'YouTube', color: '#FF0000' },
-  { id: '6', title: '✨ Daily Digital Wellbeing & Scroll Meter', tag: 'TikTok', color: '#00CEC9' },
-];
+import ScrollService, { TodayStats } from '../services/ScrollNativeModule';
+import { ScrollDistanceModal } from '../components/ScrollDistanceModal';
+import { PermissionModal } from '../components/PermissionModal';
+import { PHONE_PRESETS, getPhysicalScreenDimensions } from '../utils/ScreenSizeCalculator';
 
 export default function HomeScreen() {
-  const { today, lifetime, isServiceRunning, isLoading, refresh } = useScrollStats();
-  const { unlocked, next } = useAchievements(lifetime.distanceMeters);
-  const [activeApp, setActiveApp] = useState<'instagram' | 'youtube' | 'tiktok'>('instagram');
-
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const lastY = useRef(0);
+  const [todayStats, setTodayStats] = useState<TodayStats | null>(null);
+  const [hasPermission, setHasPermission] = useState<boolean>(false);
+  const [phoneSize, setPhoneSize] = useState<number>(6.7);
+  const [calculatorVisible, setCalculatorVisible] = useState<boolean>(false);
+  const [permissionVisible, setPermissionVisible] = useState<boolean>(false);
+  const [selectedPlatform, setSelectedPlatform] = useState<'instagram' | 'youtube' | 'tiktok'>('instagram');
 
   useEffect(() => {
-    Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+    const unsubscribe = ScrollService.subscribe(({ today, hasPermission, phoneSize }) => {
+      setTodayStats(today);
+      setHasPermission(hasPermission);
+      setPhoneSize(phoneSize);
+    });
+    return () => unsubscribe();
+  }, []);
 
-    if (isServiceRunning) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.05, duration: 1200, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 1200, useNativeDriver: true }),
-        ])
-      ).start();
-    }
-  }, [isServiceRunning, fadeAnim, pulseAnim]);
+  const handleAppLaunch = (app: 'instagram' | 'youtube' | 'tiktok') => {
+    setSelectedPlatform(app);
 
-  const toggleTracking = async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isServiceRunning) {
-      await ScrollService.stopTracking();
+    // If permission has not been granted yet, ask for permission first!
+    if (!hasPermission) {
+      setPermissionVisible(true);
     } else {
-      await ScrollService.startTracking();
-    }
-    refresh();
-  };
-
-  const handleAppSelect = (app: 'instagram' | 'youtube' | 'tiktok') => {
-    Haptics.selectionAsync();
-    setActiveApp(app);
-    ScrollService.setSelectedApp(app);
-  };
-
-  const handlePlaygroundScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const currentY = e.nativeEvent.contentOffset.y;
-    const delta = Math.abs(currentY - lastY.current);
-    if (delta > 5) {
-      ScrollService.recordScrollGesture(delta, activeApp);
-      lastY.current = currentY;
+      setCalculatorVisible(true);
     }
   };
 
-  const { value: distVal, unit: distUnit } = formatDistance(today.distanceMeters);
-  const lifetimeFmt = formatDistance(lifetime.distanceMeters);
+  const handleGrantPermission = async () => {
+    await ScrollService.setPermission(true);
+    setPermissionVisible(false);
+    setCalculatorVisible(true);
+  };
+
+  const handleDenyPermission = () => {
+    setPermissionVisible(false);
+  };
+
+  const handleSelectSize = (size: number) => {
+    setPhoneSize(size);
+    ScrollService.setPhoneSize(size);
+  };
+
+  const handleResetData = () => {
+    Alert.alert(
+      'Reset Statistics',
+      'Are you sure you want to reset all tracked scroll distance metrics to zero?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset to 0',
+          style: 'destructive',
+          onPress: async () => {
+            await ScrollService.resetStatistics();
+          },
+        },
+      ]
+    );
+  };
+
+  const formatDuration = (seconds: number = 0) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}m ${secs}s`;
+  };
+
+  const getAppName = (app: 'instagram' | 'youtube' | 'tiktok') => {
+    if (app === 'instagram') return 'Instagram Reels';
+    if (app === 'youtube') return 'YouTube Shorts';
+    return 'TikTok Feed';
+  };
+
+  const screenSpecs = getPhysicalScreenDimensions(phoneSize);
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.bg} />
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor={Colors.bg} />
       <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor={Colors.primary} />
-        }
-        contentContainerStyle={styles.scrollContent}
       >
-        {/* Header */}
-        <LinearGradient
-          colors={['#0F0F22', '#09090F']}
-          style={styles.header}
+        {/* 1. Header (56px top padding) */}
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <Text style={styles.greetingLabel}>SCROLLMETER DASHBOARD</Text>
+            <Text style={styles.userName}>Live Tracker</Text>
+          </View>
+
+          <TouchableOpacity style={styles.resetCircleButton} onPress={handleResetData}>
+            <Ionicons name="refresh" size={20} color={Colors.charcoal} />
+          </TouchableOpacity>
+        </View>
+
+        {/* 2. Permission Banner Status */}
+        <TouchableOpacity
+          style={[styles.permissionBanner, hasPermission && styles.permissionBannerActive]}
+          onPress={() => setPermissionVisible(true)}
+          activeOpacity={0.85}
         >
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={[Typography.label, styles.greeting]}>Live Tracking Ready 📱</Text>
-              <Text style={[Typography.h1, styles.appName]}>ScrollMeter</Text>
+          <Ionicons
+            name={hasPermission ? 'checkmark-circle' : 'shield-outline'}
+            size={22}
+            color={hasPermission ? Colors.white : Colors.vibrantRed}
+          />
+          <View style={styles.permissionTextCol}>
+            <Text style={[styles.permissionTitle, hasPermission && styles.permissionTitleActive]}>
+              {hasPermission ? 'Tracking Permission Granted' : 'Permission Required for Reels/Shorts'}
+            </Text>
+            <Text style={[styles.permissionSub, hasPermission && styles.permissionSubActive]}>
+              {hasPermission ? 'Tap to manage permissions' : 'Tap to enable physical distance tracking'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* 3. Hero Feature Card (Real Distance Starting at 0.0m) */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroCardHeader}>
+            <View style={styles.heroIconHolder}>
+              <Ionicons name="speedometer-outline" size={32} color={Colors.vibrantRed} />
             </View>
-            <TouchableOpacity onPress={toggleTracking} activeOpacity={0.8} style={styles.toggleBtn}>
-              <View style={[styles.statusDot, { backgroundColor: isServiceRunning ? Colors.emerald : Colors.rose }]} />
-              <Text style={styles.toggleText}>{isServiceRunning ? 'LIVE ON' : 'PAUSED'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Hero Distance */}
-          <Animated.View style={[styles.heroCard, { transform: [{ scale: pulseAnim }], opacity: fadeAnim }]}>
-            <LinearGradient
-              colors={['rgba(99,102,241,0.2)', 'rgba(34,211,238,0.12)']}
-              style={styles.heroGradient}
-            >
-              <Text style={[Typography.label, styles.heroLabel]}>TODAY'S SCROLLED DISTANCE</Text>
-              <View style={styles.heroRow}>
-                <Text style={[Typography.heroNumber, styles.heroValue]}>{distVal}</Text>
-                <Text style={[Typography.h2, styles.heroUnit]}>{distUnit}</Text>
-              </View>
-              <Text style={[Typography.body, styles.heroSub]}>
-                {formatScrollCount(today.scrollCount)} scrolls • ~{metersToSteps(today.distanceMeters).toLocaleString()} finger steps
+            <View style={styles.heroTitleCol}>
+              <Text style={styles.heroCardTag}>REAL PHYSICAL SCROLL DISTANCE</Text>
+              <Text style={styles.heroCardTitle}>
+                {todayStats?.distanceMeters.toFixed(2) || '0.00'}{' '}
+                <Text style={styles.heroUnit}>meters</Text>
               </Text>
-            </LinearGradient>
-          </Animated.View>
-        </LinearGradient>
-
-        {/* Interactive Scroll Feed Playground */}
-        <View style={styles.section}>
-          <View style={styles.playgroundHeader}>
-            <Text style={[Typography.h3, styles.sectionTitle]}>Scroll Playground</Text>
-            <Text style={[Typography.caption, styles.playgroundSub]}>Swipe feed below to add real distance!</Text>
+            </View>
           </View>
 
-          {/* App selector tabs */}
-          <View style={styles.appSelectorRow}>
-            {(['instagram', 'youtube', 'tiktok'] as const).map((app) => {
-              const meta = APP_META[app];
-              const isSelected = activeApp === app;
-              return (
-                <TouchableOpacity
-                  key={app}
-                  onPress={() => handleAppSelect(app)}
-                  activeOpacity={0.7}
-                  style={[styles.appTab, isSelected && styles.appTabSelected]}
-                >
-                  <Text style={styles.appTabIcon}>{meta.icon}</Text>
-                  <Text style={[styles.appTabText, isSelected && styles.appTabTextSelected]}>
-                    {meta.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* Scrollable Feed Container */}
-          <View style={styles.feedBox}>
-            <ScrollView
-              nestedScrollEnabled
-              showsVerticalScrollIndicator={true}
-              onScroll={handlePlaygroundScroll}
-              scrollEventThrottle={16}
-              style={styles.feedScroll}
-            >
-              {SAMPLE_POSTS.map((post) => (
-                <View key={post.id} style={[styles.feedCard, { borderColor: post.color + '44' }]}>
-                  <View style={styles.feedCardHeader}>
-                    <Text style={styles.feedCardBadge}>{post.tag}</Text>
-                    <Text style={styles.feedCardDot}>•</Text>
-                    <Text style={styles.feedCardAction}>Swipe up 👆</Text>
-                  </View>
-                  <Text style={styles.feedCardTitle}>{post.title}</Text>
-                  <View style={[styles.feedCardPlaceholder, { backgroundColor: post.color + '15' }]}>
-                    <Text style={{ color: post.color, fontWeight: '600' }}>[ Interactive Feed Card ]</Text>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        </View>
-
-        {/* Quick Stats Grid */}
-        <View style={styles.section}>
-          <Text style={[Typography.h3, styles.sectionTitle]}>Today's Overview</Text>
-          <View style={styles.grid}>
-            <StatCard
-              title="Lifetime Distance"
-              value={lifetimeFmt.value}
-              unit={lifetimeFmt.unit}
-              icon="🌍"
-              style={styles.gridCard}
-            />
-            <StatCard
-              title="Total Scrolls"
-              value={formatScrollCount(today.scrollCount)}
-              icon="📜"
-              style={styles.gridCard}
-            />
-            <StatCard
-              title="Session Time"
-              value={formatDuration(today.sessionDuration)}
-              icon="⏱️"
-              style={styles.gridCard}
-            />
-            <StatCard
-              title="Achievements"
-              value={unlocked.length.toString()}
-              unit={`/ 10`}
-              icon="🏆"
-              style={styles.gridCard}
-            />
-          </View>
-        </View>
-
-        {/* App Breakdown */}
-        <View style={styles.section}>
-          <Text style={[Typography.h3, styles.sectionTitle]}>App Breakdown</Text>
-          {(['instagram', 'youtube', 'tiktok'] as const).map((appKey) => {
-            const distKey = appKey === 'instagram' ? 'instagramDistance'
-              : appKey === 'youtube' ? 'youtubeDistance'
-              : 'tiktokDistance';
-            const distance = today[distKey];
-            const totalToday = today.distanceMeters;
-            const pct = totalToday > 0 ? (distance / totalToday) * 100 : 0;
-            const meta = APP_META[appKey];
-            const fmt = formatDistance(distance);
-            return (
-              <View key={appKey} style={styles.appRow}>
-                <Text style={styles.appIcon}>{meta.icon}</Text>
-                <View style={styles.appInfo}>
-                  <Text style={[Typography.bodyLarge, styles.appName2]}>{meta.name}</Text>
-                  <View style={styles.appBarBg}>
-                    <View style={[styles.appBarFill, { width: `${pct}%`, backgroundColor: meta.color }]} />
-                  </View>
-                </View>
-                <Text style={[Typography.body, styles.appDist]}>{fmt.value}{fmt.unit}</Text>
+          {/* 2-Column Bento Grid */}
+          <View style={styles.bentoGrid}>
+            <View style={styles.bentoCard}>
+              <View style={styles.bentoIconBadge}>
+                <Ionicons name="swap-vertical-outline" size={16} color={Colors.vibrantRed} />
               </View>
+              <View style={styles.bentoTextGroup}>
+                <Text style={styles.bentoLabel}>TOTAL SWIPES</Text>
+                <Text style={styles.bentoValue}>{todayStats?.scrollCount || 0}</Text>
+              </View>
+            </View>
+
+            <View style={styles.bentoCard}>
+              <View style={styles.bentoIconBadge}>
+                <Ionicons name="time-outline" size={16} color={Colors.vibrantRed} />
+              </View>
+              <View style={styles.bentoTextGroup}>
+                <Text style={styles.bentoLabel}>TIME SPENT</Text>
+                <Text style={styles.bentoValue}>{formatDuration(todayStats?.sessionDuration)}</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Info Box */}
+          <View style={styles.alertInfoBox}>
+            <Ionicons name="hardware-chip-outline" size={18} color={Colors.charcoal} />
+            <Text style={styles.alertInfoText}>
+              Configured for {phoneSize}" display ({screenSpecs.physicalHeightMm.toFixed(1)} mm height).
+            </Text>
+          </View>
+        </View>
+
+        {/* 4. Display Size Configurator */}
+        <Text style={styles.sectionHeader}>MOBILE PHONE DISPLAY CONFIGURATION</Text>
+        <View style={styles.presetRow}>
+          {PHONE_PRESETS.map((item) => {
+            const isActive = phoneSize === item.diagonalInches;
+            return (
+              <TouchableOpacity
+                key={item.id}
+                style={[styles.presetChip, isActive && styles.presetChipActive]}
+                onPress={() => handleSelectSize(item.diagonalInches)}
+              >
+                <Text style={[styles.presetText, isActive && styles.presetTextActive]}>
+                  {item.diagonalInches}"
+                </Text>
+              </TouchableOpacity>
             );
           })}
         </View>
 
-        {/* Next Achievement */}
-        {next && (
-          <View style={styles.section}>
-            <Text style={[Typography.h3, styles.sectionTitle]}>Next Achievement</Text>
-            <LinearGradient
-              colors={['rgba(99,102,241,0.15)', 'rgba(34,211,238,0.08)']}
-              style={styles.nextAchCard}
-            >
-              <Text style={styles.nextAchIcon}>{next.icon}</Text>
-              <View style={styles.nextAchInfo}>
-                <Text style={[Typography.h4, styles.nextAchTitle]}>{next.title}</Text>
-                <Text style={[Typography.caption, styles.nextAchDesc]}>{next.description}</Text>
-                <View style={styles.nextProgressBg}>
-                  <LinearGradient
-                    colors={[Colors.primary, Colors.cyan]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={[
-                      styles.nextProgressFill,
-                      { width: `${Math.min((lifetime.distanceMeters / next.targetMeters) * 100, 100)}%` },
-                    ]}
-                  />
-                </View>
-              </View>
-            </LinearGradient>
-          </View>
-        )}
+        {/* 5. App Launchers with Pop-Up Trigger */}
+        <Text style={styles.sectionHeader}>OPEN CALCULATOR POP-UP</Text>
 
-        <View style={styles.bottomSpacer} />
+        {/* Item 1: Instagram Reels */}
+        <TouchableOpacity
+          style={styles.appLauncherCard}
+          onPress={() => handleAppLaunch('instagram')}
+          activeOpacity={0.85}
+        >
+          <View style={[styles.appIconBox, { backgroundColor: 'rgba(225, 48, 108, 0.1)' }]}>
+            <Ionicons name="logo-instagram" size={28} color={Colors.instagram} />
+          </View>
+
+          <View style={styles.appTextCol}>
+            <Text style={styles.appTitle}>Instagram Reels</Text>
+            <Text style={styles.appSub}>
+              {todayStats?.instagramDistance.toFixed(2) || '0.00'}m scrolled ({todayStats?.instagramScrolls || 0} reels)
+            </Text>
+          </View>
+
+          <View style={styles.launchButton}>
+            <Text style={styles.launchButtonText}>OPEN</Text>
+            <Ionicons name="open-outline" size={14} color={Colors.white} />
+          </View>
+        </TouchableOpacity>
+
+        {/* Item 2: YouTube Shorts */}
+        <TouchableOpacity
+          style={styles.appLauncherCard}
+          onPress={() => handleAppLaunch('youtube')}
+          activeOpacity={0.85}
+        >
+          <View style={[styles.appIconBox, { backgroundColor: 'rgba(255, 0, 0, 0.1)' }]}>
+            <Ionicons name="logo-youtube" size={28} color={Colors.youtube} />
+          </View>
+
+          <View style={styles.appTextCol}>
+            <Text style={styles.appTitle}>YouTube Shorts</Text>
+            <Text style={styles.appSub}>
+              {todayStats?.youtubeDistance.toFixed(2) || '0.00'}m scrolled ({todayStats?.youtubeScrolls || 0} shorts)
+            </Text>
+          </View>
+
+          <View style={styles.launchButton}>
+            <Text style={styles.launchButtonText}>OPEN</Text>
+            <Ionicons name="open-outline" size={14} color={Colors.white} />
+          </View>
+        </TouchableOpacity>
+
+        {/* Item 3: TikTok Feed */}
+        <TouchableOpacity
+          style={styles.appLauncherCard}
+          onPress={() => handleAppLaunch('tiktok')}
+          activeOpacity={0.85}
+        >
+          <View style={[styles.appIconBox, { backgroundColor: 'rgba(0, 242, 254, 0.1)' }]}>
+            <Ionicons name="logo-tiktok" size={28} color={Colors.tiktok} />
+          </View>
+
+          <View style={styles.appTextCol}>
+            <Text style={styles.appTitle}>TikTok Feed</Text>
+            <Text style={styles.appSub}>
+              {todayStats?.tiktokDistance.toFixed(2) || '0.00'}m scrolled ({todayStats?.tiktokScrolls || 0} videos)
+            </Text>
+          </View>
+
+          <View style={styles.launchButton}>
+            <Text style={styles.launchButtonText}>OPEN</Text>
+            <Ionicons name="open-outline" size={14} color={Colors.white} />
+          </View>
+        </TouchableOpacity>
       </ScrollView>
-    </View>
+
+      {/* Permission Modal Prompt */}
+      <PermissionModal
+        visible={permissionVisible}
+        onGrant={handleGrantPermission}
+        onDeny={handleDenyPermission}
+        appName={getAppName(selectedPlatform)}
+      />
+
+      {/* Distance Calculator Pop-Up Modal */}
+      <ScrollDistanceModal
+        visible={calculatorVisible}
+        onClose={() => setCalculatorVisible(false)}
+        platform={selectedPlatform}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: Colors.bg },
-  scrollContent: { flexGrow: 1 },
-
-  header: { paddingTop: 60, paddingBottom: 24, paddingHorizontal: 20 },
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 },
-  greeting: { color: Colors.textMuted, marginBottom: 4 },
-  appName: { color: Colors.textPrimary },
-  toggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 8,
-  },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  toggleText: { color: Colors.textPrimary, fontSize: 11, fontWeight: '700' },
-
-  heroCard: { borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: Colors.borderActive },
-  heroGradient: { padding: 28, alignItems: 'center' },
-  heroLabel: { color: Colors.textMuted, marginBottom: 8, letterSpacing: 1 },
-  heroRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  heroValue: { color: Colors.textPrimary },
-  heroUnit: { color: Colors.primary, paddingBottom: 10, fontWeight: '700' },
-  heroSub: { color: Colors.textSecondary, marginTop: 12, textAlign: 'center' },
-
-  section: { paddingHorizontal: 20, marginTop: 28 },
-  sectionTitle: { color: Colors.textPrimary, marginBottom: 4 },
-  playgroundHeader: { marginBottom: 12 },
-  playgroundSub: { color: Colors.cyan, marginTop: 2 },
-
-  appSelectorRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  appTab: {
+  safeArea: {
     flex: 1,
+    backgroundColor: Colors.bg,
+  },
+  container: {
+    flex: 1,
+    backgroundColor: Colors.bg,
+  },
+  contentContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+  },
+  header: {
+    paddingTop: 56,
+    paddingBottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: Colors.bgCard,
+    justifyContent: 'space-between',
+  },
+  headerLeft: {},
+  greetingLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.grayGreen,
+    letterSpacing: 1.5,
+  },
+  userName: {
+    fontSize: 28,
+    fontWeight: '900',
+    color: Colors.charcoal,
+    marginTop: 2,
+  },
+  resetCircleButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.white,
     borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  appTabSelected: {
-    backgroundColor: 'rgba(99,102,241,0.2)',
-    borderColor: Colors.primary,
-  },
-  appTabIcon: { fontSize: 14 },
-  appTabText: { color: Colors.textMuted, fontSize: 12, fontWeight: '600' },
-  appTabTextSelected: { color: Colors.textPrimary },
-
-  feedBox: {
-    height: 190,
-    borderRadius: 16,
-    backgroundColor: Colors.bgCard,
-    borderWidth: 1,
-    borderColor: Colors.borderActive,
-    overflow: 'hidden',
-  },
-  feedScroll: { padding: 12 },
-  feedCard: {
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-    borderWidth: 1,
-  },
-  feedCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  feedCardBadge: { color: Colors.cyan, fontSize: 11, fontWeight: '700' },
-  feedCardDot: { color: Colors.textMuted },
-  feedCardAction: { color: Colors.textMuted, fontSize: 11 },
-  feedCardTitle: { color: Colors.textPrimary, fontWeight: '600', fontSize: 13, marginBottom: 8 },
-  feedCardPlaceholder: {
-    height: 40,
-    borderRadius: 8,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 },
-  gridCard: { width: (width - 52) / 2 },
-
-  appRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: Colors.bgCard, borderRadius: 14,
-    padding: 14, marginBottom: 10, marginTop: 6,
-    borderWidth: 1, borderColor: Colors.border,
+  permissionBanner: {
+    backgroundColor: Colors.white,
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 16,
   },
-  appIcon: { fontSize: 22 },
-  appInfo: { flex: 1 },
-  appName2: { color: Colors.textPrimary, marginBottom: 6, fontWeight: '600' },
-  appBarBg: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' },
-  appBarFill: { height: '100%', borderRadius: 2 },
-  appDist: { color: Colors.textSecondary, fontWeight: '600' },
-
-  nextAchCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 16,
-    borderRadius: 20, padding: 20, marginTop: 12,
-    borderWidth: 1, borderColor: Colors.borderActive,
+  permissionBannerActive: {
+    backgroundColor: Colors.charcoal,
+    borderColor: Colors.charcoal,
   },
-  nextAchIcon: { fontSize: 36 },
-  nextAchInfo: { flex: 1, gap: 4 },
-  nextAchTitle: { color: Colors.textPrimary },
-  nextAchDesc: { color: Colors.textMuted, marginBottom: 8 },
-  nextProgressBg: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' },
-  nextProgressFill: { height: '100%', borderRadius: 2 },
-  bottomSpacer: { height: 100 },
+  permissionTextCol: {
+    flex: 1,
+  },
+  permissionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.charcoal,
+  },
+  permissionTitleActive: {
+    color: Colors.white,
+  },
+  permissionSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  permissionSubActive: {
+    color: Colors.grayGreen,
+  },
+  heroCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 40,
+    padding: 24,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.05,
+    shadowRadius: 20,
+    elevation: 3,
+  },
+  heroCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginBottom: 20,
+  },
+  heroIconHolder: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  heroTitleCol: {
+    flex: 1,
+  },
+  heroCardTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.grayGreen,
+    letterSpacing: 1.2,
+  },
+  heroCardTitle: {
+    fontSize: 32,
+    fontWeight: '900',
+    color: Colors.charcoal,
+    marginTop: 2,
+  },
+  heroUnit: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.grayGreen,
+  },
+  bentoGrid: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 16,
+  },
+  bentoCard: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  bentoIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(202, 0, 19, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bentoTextGroup: {},
+  bentoLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.grayGreen,
+    letterSpacing: 0.8,
+  },
+  bentoValue: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: Colors.charcoal,
+    marginTop: 1,
+  },
+  alertInfoBox: {
+    backgroundColor: 'rgba(183, 198, 194, 0.2)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  alertInfoText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.charcoal,
+    flex: 1,
+  },
+  sectionHeader: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.grayGreen,
+    letterSpacing: 1.2,
+    marginBottom: 10,
+    marginTop: 8,
+  },
+  presetRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  presetChip: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    alignItems: 'center',
+  },
+  presetChipActive: {
+    backgroundColor: Colors.charcoal,
+    borderColor: Colors.charcoal,
+  },
+  presetText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.charcoal,
+  },
+  presetTextActive: {
+    color: Colors.white,
+  },
+  appLauncherCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  appIconBox: {
+    width: 56,
+    height: 56,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appTextCol: {
+    flex: 1,
+  },
+  appTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.charcoal,
+  },
+  appSub: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  launchButton: {
+    backgroundColor: Colors.vibrantRed,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  launchButtonText: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: Colors.white,
+  },
 });

@@ -1,31 +1,15 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../assets/colors';
-import { Typography } from '../assets/typography';
 
-const TAB_ICONS: Record<string, string> = {
-  Home: '🏠',
-  Statistics: '📊',
-  Achievements: '🏆',
-  Comparisons: '🌍',
-  Settings: '⚙️',
-};
-
-const CustomTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) => {
-
+export const CustomTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) => {
   return (
-    <View style={styles.container}>
-      <LinearGradient
-        colors={['rgba(12,12,24,0.97)', 'rgba(9,9,15,0.99)']}
-        style={styles.bar}
-      >
-        {state.routes.map((route: any, index: number) => {
-          const { options } = descriptors[route.key];
-          const label = options.tabBarLabel ?? options.title ?? route.name;
+    <View style={styles.navWrapper}>
+      <View style={styles.navBar}>
+        {state.routes.map((route, index) => {
           const isFocused = state.index === index;
-          const icon = TAB_ICONS[route.name] ?? '●';
 
           const onPress = () => {
             const event = navigation.emit({
@@ -33,96 +17,64 @@ const CustomTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) => 
               target: route.key,
               canPreventDefault: true,
             });
+
             if (!isFocused && !event.defaultPrevented) {
               navigation.navigate(route.name);
             }
           };
 
+          let iconName: keyof typeof Ionicons.glyphMap = 'grid-outline';
+          if (route.name === 'Home') iconName = isFocused ? 'grid' : 'grid-outline';
+          else if (route.name === 'Statistics') iconName = isFocused ? 'stats-chart' : 'stats-chart-outline';
+          else if (route.name === 'Comparisons') iconName = isFocused ? 'map' : 'map-outline';
+          else if (route.name === 'Achievements') iconName = isFocused ? 'trophy' : 'trophy-outline';
+          else if (route.name === 'Settings') iconName = isFocused ? 'settings' : 'settings-outline';
+
           return (
             <TouchableOpacity
               key={route.key}
+              style={styles.navItem}
               onPress={onPress}
               activeOpacity={0.7}
-              style={styles.tab}
             >
-              {isFocused ? (
-                <LinearGradient
-                  colors={[Colors.primary, Colors.cyan]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.activeTab}
-                >
-                  <Text style={styles.icon}>{icon}</Text>
-                  <Text style={[Typography.caption, styles.activeLabel]}>{label}</Text>
-                </LinearGradient>
-              ) : (
-                <View style={styles.inactiveTab}>
-                  <Text style={[styles.icon, styles.inactiveIcon]}>{icon}</Text>
-                  <Text style={[Typography.caption, styles.inactiveLabel]}>{label}</Text>
-                </View>
-              )}
+              <Ionicons
+                name={iconName}
+                size={22}
+                color={isFocused ? Colors.white : Colors.grayGreen}
+              />
             </TouchableOpacity>
           );
         })}
-      </LinearGradient>
+      </View>
     </View>
   );
 };
 
+export default CustomTabBar;
+
 const styles = StyleSheet.create({
-  container: {
+  navWrapper: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingBottom: 20,
-    paddingHorizontal: 16,
+    bottom: Platform.OS === 'ios' ? 24 : 12,
+    left: 12,
+    right: 12,
+    alignItems: 'center',
   },
-  bar: {
+  navBar: {
     flexDirection: 'row',
-    borderRadius: 28,
-    padding: 6,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 16,
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  activeTab: {
-    paddingVertical: 8,
+    backgroundColor: Colors.charcoal,
+    height: 64,
+    borderRadius: 32,
     paddingHorizontal: 12,
-    borderRadius: 22,
     alignItems: 'center',
+    justifyContent: 'space-around',
     width: '100%',
   },
-  inactiveTab: {
-    paddingVertical: 8,
+  navItem: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
-  },
-  icon: {
-    fontSize: 18,
-    marginBottom: 2,
-  },
-  inactiveIcon: {
-    opacity: 0.5,
-  },
-  activeLabel: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 9,
-    letterSpacing: 0.5,
-  },
-  inactiveLabel: {
-    color: Colors.textMuted,
-    fontSize: 9,
-    letterSpacing: 0.5,
+    justifyContent: 'center',
   },
 });
-
-export default CustomTabBar;
