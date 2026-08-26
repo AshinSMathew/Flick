@@ -1,10 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
 import { Comparison, getComparisonPercent } from '../utils/comparisons';
 import { formatDistanceShort } from '../utils/distanceFormatter';
+
 
 interface ComparisonCardProps {
   comparison: Comparison;

@@ -9,8 +9,10 @@ import {
   StatusBar,
   Dimensions,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { BarChart, PieChart } from 'react-native-gifted-charts';
+
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
 import { useScrollStats } from '../hooks/useScrollStats';
@@ -20,6 +22,21 @@ const { width } = Dimensions.get('window');
 const CHART_WIDTH = width - 40;
 
 type Period = 'today' | 'week' | 'month' | 'lifetime';
+
+const renderTopLabel = (distanceMeters: number) => (
+  <Text style={styles.topLabelText}>
+    {distanceMeters >= 1000
+      ? (distanceMeters / 1000).toFixed(1) + 'k'
+      : distanceMeters.toFixed(0)}
+  </Text>
+);
+
+const PieCenter: React.FC<{ totalValue: string }> = ({ totalValue }) => (
+  <View style={styles.pieCenter}>
+    <Text style={[Typography.label, styles.pieLabel]}>Total</Text>
+    <Text style={[Typography.h4, styles.pieValue]}>{totalValue}</Text>
+  </View>
+);
 
 export default function StatisticsScreen() {
   const [period, setPeriod] = useState<Period>('week');
@@ -32,13 +49,7 @@ export default function StatisticsScreen() {
     label: dayLabel(d.date),
     frontColor: Colors.primary,
     gradientColor: Colors.cyan,
-    topLabelComponent: () => (
-      <Text style={{ color: Colors.textSecondary, fontSize: 9, marginBottom: 2 }}>
-        {d.distanceMeters >= 1000
-          ? (d.distanceMeters / 1000).toFixed(1) + 'k'
-          : d.distanceMeters.toFixed(0)}
-      </Text>
-    ),
+    topLabelComponent: () => renderTopLabel(d.distanceMeters),
   }));
 
   const totalForPeriod =
@@ -85,6 +96,8 @@ export default function StatisticsScreen() {
     { key: 'lifetime', label: 'All Time' },
   ];
 
+  const renderPieCenter = () => <PieCenter totalValue={formatDistance(totalForPeriod).value} />;
+
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor={Colors.bg} />
@@ -105,9 +118,13 @@ export default function StatisticsScreen() {
             <TouchableOpacity
               key={p.key}
               style={[styles.toggleBtn, period === p.key && styles.toggleBtnActive]}
-              onPress={() => setPeriod(p.key)}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setPeriod(p.key);
+              }}
               activeOpacity={0.8}
             >
+
               {period === p.key ? (
                 <LinearGradient
                   colors={[Colors.primary, Colors.cyan]}
@@ -156,8 +173,8 @@ export default function StatisticsScreen() {
               yAxisThickness={0}
               xAxisThickness={1}
               xAxisColor={Colors.border}
-              yAxisTextStyle={{ color: Colors.textMuted, fontSize: 10 }}
-              xAxisLabelTextStyle={{ color: Colors.textMuted, fontSize: 10 }}
+              yAxisTextStyle={styles.axisText}
+              xAxisLabelTextStyle={styles.axisText}
               isAnimated
               showGradient
               gradientColor={Colors.cyan}
@@ -178,14 +195,7 @@ export default function StatisticsScreen() {
                 data={pieData}
                 radius={80}
                 innerRadius={48}
-                centerLabelComponent={() => (
-                  <View style={styles.pieCenter}>
-                    <Text style={[Typography.label, { color: Colors.textMuted }]}>Total</Text>
-                    <Text style={[Typography.h4, { color: Colors.textPrimary }]}>
-                      {formatDistance(totalForPeriod).value}
-                    </Text>
-                  </View>
-                )}
+                centerLabelComponent={renderPieCenter}
               />
               <View style={styles.legend}>
                 {[
@@ -195,7 +205,7 @@ export default function StatisticsScreen() {
                 ].map(item => (
                   <View key={item.label} style={styles.legendItem}>
                     <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-                    <Text style={[Typography.body, { color: Colors.textSecondary }]}>{item.label}</Text>
+                    <Text style={[Typography.body, styles.legendText]}>{item.label}</Text>
                   </View>
                 ))}
               </View>
@@ -203,7 +213,7 @@ export default function StatisticsScreen() {
           </View>
         )}
 
-        <View style={{ height: 100 }} />
+        <View style={styles.bottomSpacer} />
       </ScrollView>
     </View>
   );
@@ -249,7 +259,13 @@ const styles = StyleSheet.create({
 
   pieRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
   pieCenter: { alignItems: 'center' },
+  pieLabel: { color: Colors.textMuted },
+  pieValue: { color: Colors.textPrimary },
   legend: { gap: 10 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   legendDot: { width: 10, height: 10, borderRadius: 5 },
+  legendText: { color: Colors.textSecondary },
+  topLabelText: { color: Colors.textSecondary, fontSize: 9, marginBottom: 2 },
+  axisText: { color: Colors.textMuted, fontSize: 10 },
+  bottomSpacer: { height: 100 },
 });

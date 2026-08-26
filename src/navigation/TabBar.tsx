@@ -1,16 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Dimensions } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
-
-const { width } = Dimensions.get('window');
-
-interface TabBarProps {
-  state: any;
-  descriptors: any;
-  navigation: any;
-}
 
 const TAB_ICONS: Record<string, string> = {
   Home: '🏠',
@@ -20,7 +13,8 @@ const TAB_ICONS: Record<string, string> = {
   Settings: '⚙️',
 };
 
-const CustomTabBar: React.FC<TabBarProps> = ({ state, descriptors, navigation }) => {
+const CustomTabBar = ({ state, descriptors, navigation }: BottomTabBarProps) => {
+
   return (
     <View style={styles.container}>
       <LinearGradient

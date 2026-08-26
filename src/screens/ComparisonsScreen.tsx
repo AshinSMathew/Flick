@@ -7,13 +7,14 @@ import {
   RefreshControl,
   StatusBar,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../assets/colors';
+
 import { Typography } from '../assets/typography';
 import { useScrollStats } from '../hooks/useScrollStats';
 import ComparisonCard from '../components/ComparisonCard';
 import { COMPARISONS, getWalkingEquivalent } from '../utils/comparisons';
-import { formatDistanceShort, metersToSteps, metersToCalories } from '../utils/distanceFormatter';
+import { formatDistanceShort } from '../utils/distanceFormatter';
 
 export default function ComparisonsScreen() {
   const { lifetime, isLoading, refresh } = useScrollStats(15000);
@@ -86,7 +87,7 @@ export default function ComparisonsScreen() {
           ))}
         </View>
 
-        <View style={{ height: 100 }} />
+        <View style={styles.bottomSpacer} />
       </ScrollView>
     </View>
   );
@@ -122,4 +123,5 @@ const styles = StyleSheet.create({
 
   section: { marginBottom: 8 },
   sectionTitle: { color: Colors.textPrimary, marginBottom: 14 },
+  bottomSpacer: { height: 100 },
 });

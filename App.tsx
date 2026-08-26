@@ -4,25 +4,30 @@
  */
 
 import React from 'react';
-import { StatusBar } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { enableScreens } from 'react-native-screens';
 import AppNavigator from './src/navigation/AppNavigator';
 import { Colors } from './src/assets/colors';
 
+enableScreens();
+
 function App(): React.JSX.Element {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <StatusBar
-          barStyle="light-content"
-          backgroundColor={Colors.bg}
-          translucent={false}
-        />
+        <StatusBar style="light" backgroundColor={Colors.bg} />
         <AppNavigator />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
+
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+});
 
 export default App;

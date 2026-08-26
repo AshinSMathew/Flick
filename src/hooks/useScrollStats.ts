@@ -32,13 +32,14 @@ const DEFAULT_LIFETIME: LifetimeStats = {
   videosViewed: 0,
 };
 
-export const useScrollStats = (refreshInterval = 5000): ScrollStats => {
+export const useScrollStats = (_refreshInterval?: number): ScrollStats => {
+
   const [today, setToday] = useState<TodayStats>(DEFAULT_TODAY);
   const [lifetime, setLifetime] = useState<LifetimeStats>(DEFAULT_LIFETIME);
   const [weekly, setWeekly] = useState<DayStats[]>([]);
   const [monthly, setMonthly] = useState<DayStats[]>([]);
-  const [isServiceRunning, setServiceRunning] = useState(false);
-  const [isAccessibilityEnabled, setAccessibilityEnabled] = useState(false);
+  const [isServiceRunning, setServiceRunning] = useState(true);
+  const [isAccessibilityEnabled, setAccessibilityEnabled] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
 
   const refresh = useCallback(async () => {
@@ -65,7 +66,7 @@ export const useScrollStats = (refreshInterval = 5000): ScrollStats => {
       setMonthly(monthlyData);
       setServiceRunning(running);
       setAccessibilityEnabled(accessibility);
-    } catch (e) {
+    } catch {
       // Keep existing state on error
     } finally {
       setIsLoading(false);
@@ -74,9 +75,19 @@ export const useScrollStats = (refreshInterval = 5000): ScrollStats => {
 
   useEffect(() => {
     refresh();
-    const interval = setInterval(refresh, refreshInterval);
-    return () => clearInterval(interval);
-  }, [refresh, refreshInterval]);
+
+    // Subscribe to real-time updates from ScrollService
+    const unsubscribe = ScrollService.subscribe(({ today: updatedToday, lifetime: updatedLifetime, isServiceRunning: running }) => {
+      setToday(updatedToday);
+      setLifetime(updatedLifetime);
+      setServiceRunning(running);
+      setIsLoading(false);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [refresh]);
 
   return {
     today,
@@ -89,3 +100,4 @@ export const useScrollStats = (refreshInterval = 5000): ScrollStats => {
     refresh,
   };
 };
+

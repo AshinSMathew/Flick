@@ -1,4 +1,25 @@
 {
-  "name": "ScrollMeter",
-  "displayName": "ScrollMeter"
+  "expo": {
+    "name": "ScrollMeter",
+    "slug": "scroll-meter",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#0C0C18"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0C0C18"
+      }
+    },
+    "web": {
+      "favicon": ""
+    },
+    "scheme": "scrollmeter"
+  }
 }

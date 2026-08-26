@@ -8,9 +8,10 @@ import {
   RefreshControl,
   StatusBar,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
+
 import { useScrollStats } from '../hooks/useScrollStats';
 import { useAchievements } from '../hooks/useAchievements';
 import AchievementCard from '../components/AchievementCard';
@@ -34,7 +35,7 @@ export default function AchievementsScreen() {
         { iterations: 5 }
       ).start(() => clearNewlyUnlocked());
     }
-  }, [newlyUnlocked.length]);
+  }, [newlyUnlocked.length, clearNewlyUnlocked, glowAnim]);
 
   return (
     <View style={styles.root}>
@@ -111,8 +112,8 @@ export default function AchievementsScreen() {
             >
               <Text style={styles.newBannerIcon}>{newlyUnlocked[0].icon}</Text>
               <View>
-                <Text style={[Typography.label, { color: '#fff' }]}>NEW ACHIEVEMENT!</Text>
-                <Text style={[Typography.h4, { color: '#fff' }]}>{newlyUnlocked[0].title}</Text>
+                <Text style={[Typography.label, styles.whiteText]}>NEW ACHIEVEMENT!</Text>
+                <Text style={[Typography.h4, styles.whiteText]}>{newlyUnlocked[0].title}</Text>
               </View>
             </LinearGradient>
           </Animated.View>
@@ -148,7 +149,7 @@ export default function AchievementsScreen() {
           </View>
         )}
 
-        <View style={{ height: 100 }} />
+        <View style={styles.bottomSpacer} />
       </ScrollView>
     </View>
   );
@@ -183,7 +184,9 @@ const styles = StyleSheet.create({
   newBanner: { marginBottom: 16, borderRadius: 16, overflow: 'hidden' },
   newBannerGradient: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },
   newBannerIcon: { fontSize: 32 },
+  whiteText: { color: '#ffffff' },
 
   section: { marginBottom: 12 },
   sectionTitle: { color: Colors.textPrimary, marginBottom: 14 },
+  bottomSpacer: { height: 100 },
 });

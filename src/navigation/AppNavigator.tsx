@@ -22,7 +22,7 @@ export default function AppNavigator() {
   return (
     <NavigationContainer>
       <Tab.Navigator
-        tabBar={props => <CustomTabBar {...props} />}
+        tabBar={CustomTabBar}
         screenOptions={{
           headerShown: false,
           lazy: false,

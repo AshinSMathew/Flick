@@ -1,10 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
 import { Achievement } from '../utils/achievementChecker';
 import { formatDistanceShort } from '../utils/distanceFormatter';
+
 
 interface AchievementCardProps {
   achievement: Achievement;
@@ -22,8 +24,14 @@ const AchievementCard: React.FC<AchievementCardProps> = ({
   const progress = Math.min((totalMeters / achievement.targetMeters) * 100, 100);
   const remaining = Math.max(achievement.targetMeters - totalMeters, 0);
 
+  const handlePress = () => {
+    Haptics.selectionAsync();
+    if (onPress) onPress();
+  };
+
   return (
-    <TouchableOpacity onPress={onPress} activeOpacity={0.85} style={styles.wrapper}>
+    <TouchableOpacity onPress={handlePress} activeOpacity={0.85} style={styles.wrapper}>
+
       <LinearGradient
         colors={isUnlocked ? achievement.color : [Colors.bgCard, Colors.bgCardHover]}
         start={{ x: 0, y: 0 }}

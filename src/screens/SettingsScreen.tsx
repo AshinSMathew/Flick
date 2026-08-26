@@ -8,13 +8,13 @@ import {
   Switch,
   Alert,
   StatusBar,
-  Linking,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
 import { useScrollStats } from '../hooks/useScrollStats';
-import ScrollService from '../services/ScrollNativeModule';
+import ScrollService from '../services/ScrollTrackingService';
 import { formatDistanceShort, formatDuration } from '../utils/distanceFormatter';
 
 interface SettingRowProps {
@@ -51,19 +51,28 @@ const SettingRow: React.FC<SettingRowProps> = ({ icon, title, subtitle, onPress,
 );
 
 export default function SettingsScreen() {
-  const { today, lifetime, isAccessibilityEnabled, isServiceRunning, refresh } = useScrollStats(5000);
+  const { today, lifetime, isServiceRunning, refresh } = useScrollStats();
   const [isResetting, setIsResetting] = useState(false);
 
-  const handleToggleTracking = async () => {
-    if (isServiceRunning) {
-      await ScrollService.stopTracking();
-    } else {
+  const handleToggleTracking = async (val: boolean) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (val) {
       await ScrollService.startTracking();
+    } else {
+      await ScrollService.stopTracking();
     }
-    setTimeout(refresh, 500);
+    refresh();
+  };
+
+  const handleGenerateSample = async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await ScrollService.generateSampleData();
+    Alert.alert('Demo Data Generated! 🎉', 'Sample distance and history have been added. Check your Home, Statistics, and Achievements tabs.');
+    refresh();
   };
 
   const handleReset = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     Alert.alert(
       'Reset All Data',
       'This will permanently delete all your scroll history, statistics, and achievements progress. This cannot be undone.',
@@ -76,17 +85,13 @@ export default function SettingsScreen() {
             setIsResetting(true);
             await ScrollService.resetStatistics();
             setIsResetting(false);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             Alert.alert('Done', 'All data has been reset.');
             refresh();
           },
         },
       ]
     );
-  };
-
-  const handleOpenAccessibility = async () => {
-    await ScrollService.openAccessibilitySettings();
-    setTimeout(refresh, 2000);
   };
 
   return (
@@ -105,8 +110,8 @@ export default function SettingsScreen() {
           style={styles.profileCard}
         >
           <Text style={styles.profileIcon}>📱</Text>
-          <View>
-            <Text style={[Typography.h3, styles.profileName]}>ScrollMeter</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[Typography.h3, styles.profileName]}>ScrollMeter Expo</Text>
             <Text style={[Typography.body, styles.profileSub]}>
               Lifetime: {formatDistanceShort(lifetime.distanceMeters)} •{' '}
               {formatDuration(lifetime.sessionDuration)} tracked
@@ -116,31 +121,28 @@ export default function SettingsScreen() {
 
         {/* Tracking Section */}
         <View style={styles.sectionLabel}>
-          <Text style={[Typography.label, styles.sectionLabelText]}>TRACKING</Text>
+          <Text style={[Typography.label, styles.sectionLabelText]}>TRACKING ENGINE</Text>
         </View>
         <View style={styles.card}>
           <SettingRow
-            icon={isAccessibilityEnabled ? '✅' : '⚠️'}
-            title="Accessibility Service"
-            subtitle={isAccessibilityEnabled ? 'Active — tracking is live' : 'Tap to enable in Settings'}
-            onPress={!isAccessibilityEnabled ? handleOpenAccessibility : undefined}
+            icon="🚀"
+            title="Expo Mobile Engine"
+            subtitle="Runs 100% in Expo Go with live gesture & session simulation"
             right={
-              isAccessibilityEnabled ? (
-                <View style={styles.activeChip}>
-                  <Text style={styles.activeChipText}>ON</Text>
-                </View>
-              ) : undefined
+              <View style={styles.activeChip}>
+                <Text style={styles.activeChipText}>ACTIVE</Text>
+              </View>
             }
           />
           <View style={styles.separator} />
           <SettingRow
-            icon="⏸️"
-            title="Foreground Service"
-            subtitle={isServiceRunning ? 'Running in background' : 'Stopped'}
+            icon="⚡"
+            title="Real-Time Scroll Engine"
+            subtitle={isServiceRunning ? 'Background & gesture tracking is ON' : 'Paused'}
             right={
               <Switch
                 value={isServiceRunning}
-                onValueChange={handleToggleTracking}
+                onValueChange={handleToggleToggle => handleToggleTracking(handleToggleToggle)}
                 trackColor={{ false: Colors.bgCardHover, true: Colors.primary }}
                 thumbColor={isServiceRunning ? Colors.cyan : Colors.textMuted}
               />
@@ -148,17 +150,30 @@ export default function SettingsScreen() {
           />
         </View>
 
-        {/* Apps Section */}
+        {/* Test & Demo Controls */}
         <View style={styles.sectionLabel}>
-          <Text style={[Typography.label, styles.sectionLabelText]}>TRACKED APPS</Text>
+          <Text style={[Typography.label, styles.sectionLabelText]}>DEMO & TESTING</Text>
+        </View>
+        <View style={styles.card}>
+          <SettingRow
+            icon="✨"
+            title="Load Sample Demo Data"
+            subtitle="Populate charts and achievements with realistic sample history"
+            onPress={handleGenerateSample}
+          />
+        </View>
+
+        {/* Tracked Apps Section */}
+        <View style={styles.sectionLabel}>
+          <Text style={[Typography.label, styles.sectionLabelText]}>TRACKED PLATFORMS</Text>
         </View>
         <View style={styles.card}>
           {[
-            { icon: '📸', name: 'Instagram', pkg: 'com.instagram.android', dist: today.instagramDistance },
-            { icon: '▶️', name: 'YouTube Shorts', pkg: 'com.google.android.youtube', dist: today.youtubeDistance },
-            { icon: '🎵', name: 'TikTok', pkg: 'com.zhiliaoapp.musically', dist: today.tiktokDistance },
+            { icon: '📸', name: 'Instagram', dist: today.instagramDistance },
+            { icon: '▶️', name: 'YouTube Shorts', dist: today.youtubeDistance },
+            { icon: '🎵', name: 'TikTok', dist: today.tiktokDistance },
           ].map((app, i) => (
-            <React.Fragment key={app.pkg}>
+            <React.Fragment key={app.name}>
               <SettingRow
                 icon={app.icon}
                 title={app.name}
@@ -181,14 +196,14 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <SettingRow
             icon="🔒"
-            title="Privacy Policy"
-            subtitle="All data stays on your device"
+            title="Privacy & Storage"
+            subtitle="All data stays 100% on your local device (AsyncStorage)"
           />
           <View style={styles.separator} />
           <SettingRow
             icon="ℹ️"
             title="Version"
-            subtitle="ScrollMeter v1.0.0"
+            subtitle="ScrollMeter Expo v1.0.0 (Pure React Native)"
           />
         </View>
 
@@ -206,7 +221,7 @@ export default function SettingsScreen() {
           />
         </View>
 
-        <View style={{ height: 100 }} />
+        <View style={styles.bottomSpacer} />
       </ScrollView>
     </View>
   );
@@ -261,4 +276,5 @@ const styles = StyleSheet.create({
     borderRadius: 8, borderWidth: 1, borderColor: Colors.borderActive,
   },
   activeChipText: { color: Colors.primaryLight, fontSize: 11, fontWeight: '700' },
+  bottomSpacer: { height: 100 },
 });

@@ -48,11 +48,11 @@ export const Colors = {
   borderActive: 'rgba(99, 102, 241, 0.4)',
 
   // Gradients (used as arrays for LinearGradient)
-  gradientPrimary: ['#6366F1', '#22D3EE'] as const,
-  gradientCard: ['rgba(18, 18, 30, 0.95)', 'rgba(26, 26, 46, 0.9)'] as const,
-  gradientHome: ['#09090F', '#0F0F1E', '#12121E'] as const,
-  gradientAchievement: ['#F59E0B', '#EF4444'] as const,
-  gradientEmerald: ['#10B981', '#22D3EE'] as const,
+  gradientPrimary: ['#6366F1', '#22D3EE'] as [string, string],
+  gradientCard: ['rgba(18, 18, 30, 0.95)', 'rgba(26, 26, 46, 0.9)'] as [string, string],
+  gradientHome: ['#09090F', '#0F0F1E', '#12121E'] as [string, string, string],
+  gradientAchievement: ['#F59E0B', '#EF4444'] as [string, string],
+  gradientEmerald: ['#10B981', '#22D3EE'] as [string, string],
 };
 
 export type ColorKey = keyof typeof Colors;

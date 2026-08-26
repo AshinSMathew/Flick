@@ -40,7 +40,7 @@ export const useAchievements = (totalMeters: number): AchievementsState => {
       setNewlyUnlocked(newly);
       AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     }
-  }, [totalMeters]);
+  }, [totalMeters, storedUnlocked]);
 
   const unlocked = getUnlockedAchievements(totalMeters);
   const locked = ACHIEVEMENTS.filter(a => totalMeters < a.targetMeters);

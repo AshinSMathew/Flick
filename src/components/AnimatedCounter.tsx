@@ -38,7 +38,7 @@ const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
     });
 
     return () => animatedValue.removeAllListeners();
-  }, [value]);
+  }, [value, duration, decimals, suffix, animatedValue]);
 
   return (
     <Text ref={textRef} style={[styles.text, style]}>

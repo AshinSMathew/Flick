@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../assets/colors';
 import { Typography } from '../assets/typography';
 
@@ -10,10 +10,11 @@ interface StatCardProps {
   unit?: string;
   subtitle?: string;
   icon?: string;
-  gradient?: readonly [string, string, ...string[]];
+  gradient?: readonly string[];
   onPress?: () => void;
   style?: object;
 }
+
 
 const StatCard: React.FC<StatCardProps> = ({
   title,
