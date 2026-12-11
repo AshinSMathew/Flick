@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Scroll Meter</string>
+    <string name="service_description">Estimates scrolling distance from numerical scroll events in apps you enable. Statistics stay on this device.</string>
+</resources>

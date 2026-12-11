@@ -1,97 +1,34 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Scroll Meter
 
-# Getting Started
+How far did you scroll today?
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+Scroll Meter is a native Android app that estimates how much content you scroll in apps you enable and shows today’s distance in an accessibility overlay. Daily totals and preferences stay on the device.
 
-## Step 1: Start Metro
+## Build
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+Open the `android` directory in Android Studio with JDK 17 and Android SDK 35. The application supports Android 8.0 and later. The Gradle wrapper and dependencies require network access for the initial build. The installed app works offline.
 
-To start the Metro dev server, run the following command from the root of your React Native project:
-
-```sh
-# Using npm
-npm start
-
-# OR using Yarn
-yarn start
+```powershell
+cd android
+.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-## Step 2: Build and run your app
+The debug APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk`. The native project retains the application ID `com.anonymous.scrollmeter`. The previous Expo implementation is archived in `legacy-expo`. Native statistics begin with the new Room database.
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+## Measurement and compatibility
 
-### Android
+Scroll Meter reads window and numerical scroll event metadata. It estimates the physical travel of vertical pixel deltas or successive comparable offsets. When a recognized vertical pager supplies usable page metadata, it measures adjacent page transitions in either direction and suppresses intermediate motion in that pager stream. The usable display height is an estimate. Manual calibration overrides the automatic portrait estimate.
 
-```sh
-# Using npm
-npm run android
+Instagram, YouTube, both supported TikTok distributions, and Facebook are selectable when installed. Tracking coverage depends on the app version, surface, device, and Android version. Some surfaces expose only pixel metadata or emit no usable scroll metadata. Android can withhold foreground window changes for some transient windows. Debug builds show operational counters and the last accepted measurement so coverage can be verified on a device.
 
-# OR using Yarn
-yarn android
-```
+Package references: [Instagram](https://play.google.com/store/apps/details?id=com.instagram.android), [YouTube](https://play.google.com/store/apps/details?id=com.google.android.youtube), [TikTok](https://play.google.com/store/apps/details?id=com.zhiliaoapp.musically), [TikTok regional package reference](https://citizenlab.ca/wp-content/uploads/2025/12/Report137-TikTok.pdf), [Facebook](https://play.google.com/store/apps/details?id=com.facebook.katana).
 
-### iOS
+## Device checks
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+1. Install the debug APK, grant accessibility during onboarding, and select Instagram.
+2. Open the home feed and scroll vertically in both directions. Confirm that the widget and dashboard agree. Try a horizontal carousel and verify that its horizontal travel adds nothing.
+3. Open Reels. Check the reported measurement method in Settings. Try one complete swipe, a cancelled swipe, and a backward swipe. Use the diagnostic counters to identify limited metadata on that version.
+4. Drag and expand the widget, then rotate the device. Check safe bounds, position persistence, pause/resume, and the hide control.
+5. Switch to the launcher and other apps, open the notification shade, lock the device, and revoke accessibility. Verify that the widget hides and tracking stops while ineligible.
+6. Repeat the scrolling checks in YouTube, TikTok, and Facebook if installed. Confirm that a disabled app adds no distance.
+7. Verify persistence after reopening, local-day rollover, and deletion after confirmation.

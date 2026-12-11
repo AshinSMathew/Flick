@@ -1,0 +1,275 @@
+package com.anonymous.scrollmeter.tracking
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings.Secure
+import android.util.Log
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import com.anonymous.scrollmeter.MainActivity
+import com.anonymous.scrollmeter.ScrollMeterApp
+import com.anonymous.scrollmeter.TrackingStatus
+import com.anonymous.scrollmeter.data.Settings
+import com.anonymous.scrollmeter.listen
+import com.anonymous.scrollmeter.localDay
+import com.anonymous.scrollmeter.overlay.OverlayController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class ScrollMeterAccessibilityService : AccessibilityService() {
+    private val app get() = application as ScrollMeterApp
+    private val wm by lazy { getSystemService(WindowManager::class.java) }
+    private val detector = ScrollDetector()
+    private var scope: CoroutineScope? = null
+    private var widget: OverlayController? = null
+    private var prefs: Settings? = null
+    private lateinit var display: DisplayInfo
+    private var foreground: String? = null
+    private var window = -1
+    private var pane: String? = null
+    private var transient = false
+    private var recoverKeyboard = false
+    private var awaitFirstWindow = true
+    private var rejectedInContext = 0
+    private var acceptedInContext = false
+    private var windowEventTime = 0L
+    private var rows = emptyList<com.anonymous.scrollmeter.data.DailyScrollStats>()
+    private var failedOverlay = false
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                changeWindow(null, -1, null)
+                awaitFirstWindow = false
+                windowEventTime = SystemClock.uptimeMillis()
+            } else if (eligibleScreen()) {
+                awaitFirstWindow = foreground == null
+            }
+            app.refreshDay()
+            render()
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        if (scope != null) return
+        display = measureDisplay(this, wm)
+        awaitFirstWindow = true
+        widget = OverlayController(this, wm,
+            moved = { x, y -> app.preferences.position(x, y) },
+            pause = {
+                prefs?.let { settings ->
+                    val next = settings.copy(paused = !settings.paused)
+                    updatePreferences(next)
+                    app.preferences.pause(next.paused)
+                }
+            },
+            hide = {
+                prefs?.let { updatePreferences(it.copy(overlay = false)) }
+                app.preferences.overlay(false)
+            },
+            open = {
+                changeWindow(null, -1, null)
+                render()
+                try {
+                    startActivity(Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                } catch (failure: android.content.ActivityNotFoundException) {
+                    Log.w("ScrollMeter", "Could not open the dashboard", failure)
+                } catch (failure: SecurityException) {
+                    Log.w("ScrollMeter", "Android blocked opening the dashboard", failure)
+                }
+            },
+        )
+        listen(this, screen, Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT)
+        app.status.value = TrackingStatus(connected = true)
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { owner ->
+            owner.launch {
+                app.preferences.state.collect(::updatePreferences)
+            }
+            owner.launch {
+                app.stats.todayRows.collect {
+                    rows = it
+                    render()
+                }
+            }
+        }
+    }
+
+    private fun updatePreferences(settings: Settings?) {
+        val previous = prefs
+        prefs = settings
+        if (previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
+            previous?.apps != settings?.apps ||
+            previous?.calibration != settings?.calibration
+        ) {
+            detector.reset()
+            rejectedInContext = 0
+            acceptedInContext = false
+            if (previous != null) windowEventTime = SystemClock.uptimeMillis()
+            app.stats.flushSoon()
+        }
+        if (previous != settings) failedOverlay = false
+        render()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || scope == null || event.eventTime < windowEventTime) return
+        if (!eligibleScreen()) {
+            changeWindow(null, -1, null)
+            awaitFirstWindow = false
+            render()
+            return
+        }
+        val id = event.packageName?.toString() ?: return
+        val className = event.className?.toString().orEmpty()
+        if (id == packageName && className != MainActivity::class.java.name) return
+
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (className == "android.widget.Toast") return
+            windowEventTime = event.eventTime
+            awaitFirstWindow = false
+            val keyboard = ComponentName.unflattenFromString(
+                Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
+            )?.packageName
+            when {
+                id == keyboard || id == "com.android.systemui" || id == "android" ||
+                    className.endsWith("Dialog") -> {
+                    transient = true
+                    recoverKeyboard = id == keyboard
+                    detector.reset()
+                    app.stats.flushSoon()
+                }
+                else -> changeWindow(id.takeIf { it in supportedPackages }, event.windowId, className)
+            }
+            render()
+            return
+        }
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
+        val settings = prefs ?: return
+        if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
+        if (awaitFirstWindow || (transient && recoverKeyboard && foreground == id && event.windowId == window)) {
+            awaitFirstWindow = false
+            changeWindow(id, event.windowId, null)
+            render()
+        }
+        if (transient || !canMeasure(settings.tracking, settings.paused, foreground, window, id, event.windowId)) return
+
+        val sample = ScrollSample(
+            event.windowId, className, event.eventTime,
+            if (Build.VERSION.SDK_INT >= 28) event.scrollDeltaX else null,
+            if (Build.VERSION.SDK_INT >= 28) event.scrollDeltaY else null,
+            event.scrollX, event.scrollY, event.maxScrollY,
+            event.fromIndex, event.toIndex, event.itemCount,
+            isPager(id, className, event.maxScrollX, event.maxScrollY),
+        )
+        val viewport = display.frame.height()
+        val calibration = settings.calibration.takeUnless { display.landscape }
+        val measurement = detector.accept(sample, viewport)
+        val um = measurement?.let { toMicrometres(it.pixels, viewport, display.ydpi, calibration) }
+        val status = app.status.value
+        if (measurement == null || um == null || um <= 0) {
+            rejectedInContext++
+            app.status.value = status.copy(rejected = status.rejected + 1,
+                limited = rejectedInContext >= 8 && !acceptedInContext ||
+                    toMicrometres(viewport.toLong(), viewport, display.ydpi, calibration) == null)
+            return
+        }
+        rejectedInContext = 0
+        acceptedInContext = true
+        val now = System.currentTimeMillis()
+        val timestamp = now - (SystemClock.uptimeMillis() - sample.time).coerceIn(0, 30_000)
+        app.refreshDay()
+        app.stats.record(localDay(timestamp).toString(), id, um, measurement.page != null, timestamp)
+        app.status.value = status.copy(accepted = status.accepted + 1, limited = false,
+            delta = measurement.delta ?: status.delta,
+            page = measurement.page ?: status.page,
+            method = if (measurement.page == null) "Pixels" else "Viewport")
+    }
+
+    private fun changeWindow(id: String?, windowId: Int, className: String?) {
+        if (foreground != id || window != windowId || pane != className || transient) {
+            detector.reset()
+            rejectedInContext = 0
+            acceptedInContext = false
+            app.stats.flushSoon()
+            failedOverlay = false
+            if (id != null) app.status.value = app.status.value.copy(limited = false)
+        }
+        foreground = id
+        window = windowId
+        pane = className
+        transient = false
+        recoverKeyboard = false
+    }
+
+    private fun eligibleScreen(): Boolean =
+        getSystemService(PowerManager::class.java).isInteractive &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun render() {
+        val settings = prefs
+        val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() && !transient }
+        val controller = widget ?: return
+        if (id != null && settings != null && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
+            failedOverlay = !controller.render(settings, display.frame, appName(id),
+                rows.sumOf { it.total }, rows.filter { appName(it.packageId) == appName(id) }.sumOf { it.total })
+        } else controller.remove()
+        val calibration = settings?.calibration.takeUnless { display.landscape }
+        val viewport = display.frame.height()
+        app.status.value = app.status.value.copy(foreground = id, overlayVisible = controller.visible,
+            overlayError = failedOverlay, height = toMicrometres(viewport.toLong(), viewport, display.ydpi, calibration))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (scope == null) return
+        display = measureDisplay(this, wm)
+        detector.reset()
+        failedOverlay = false
+        render()
+    }
+
+    // Feedback interruption does not revoke the Android service connection.
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        disconnect()
+        super.onDestroy()
+    }
+
+    private fun disconnect() {
+        val owner = scope ?: return
+        scope = null
+        owner.cancel()
+        unregisterReceiver(screen)
+        widget?.remove()
+        widget = null
+        detector.reset()
+        foreground = null
+        window = -1
+        windowEventTime = 0L
+        pane = null
+        transient = false
+        recoverKeyboard = false
+        failedOverlay = false
+        app.stats.flushSoon()
+        app.status.value = TrackingStatus()
+    }
+}
