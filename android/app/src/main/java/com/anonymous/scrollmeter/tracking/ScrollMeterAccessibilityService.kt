@@ -35,7 +35,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val detector = ScrollDetector()
     private var settleJob: Job? = null
-    private var mirroredListAt: Long? = null
     private var scope: CoroutineScope? = null
     private var widget: OverlayController? = null
     private var prefs: Settings? = null
@@ -152,10 +151,11 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             render()
             return
         }
-        val shorts = isShortsPager(id, pane, className, event.maxScrollX)
+        val pager = isShortsPager(id, pane, className, event.maxScrollX) ||
+            isPager(id, className, event.maxScrollX, event.maxScrollY)
         val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         if (selected) {
-            if (event.currentItemIndex < 0 || (!shorts && !isPager(id, className, event.maxScrollX, event.maxScrollY))) return
+            if (!pager || event.currentItemIndex < 0) return
         } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
         if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
@@ -173,27 +173,21 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             event.scrollX, event.scrollY, event.maxScrollY,
             if (selected) event.currentItemIndex else event.fromIndex,
             if (selected) event.currentItemIndex else event.toIndex, event.itemCount,
-            shorts || isPager(id, className, event.maxScrollX, event.maxScrollY),
+            pager = pager,
             youtube = id == "com.google.android.youtube",
             selected = selected,
         )
-        val name = className.substringAfterLast('.')
-        val unindexedYouTube = sample.youtube && sample.maxY <= 0 && sample.count <= 0
-        val mirroredList = unindexedYouTube && name == "RecyclerView"
-        if (mirroredList) mirroredListAt = sample.time
-        val mirrorParent = unindexedYouTube && (name == "ViewGroup" || name == "FrameLayout")
-        val matchingMirror = mirrorParent && mirroredListAt?.let { sample.time - it in 0..280 } == true
-        if (mirrorParent && !matchingMirror) return
-        if (!sample.pager && !mirroredList && !matchingMirror) {
-            if (settleJob?.isActive == true) return
-            val measurement = detector.acceptPixels(sample, display.frame.height())
-            recordMeasurement(id, settings, sample, measurement)
-            return
+        when (detector.route(sample, settling = settleJob?.isActive == true)) {
+            ScrollRoute.Ignore -> return
+            ScrollRoute.Pixels -> {
+                recordMeasurement(id, settings, sample, detector.acceptPixels(sample, display.frame.height()))
+                return
+            }
+            ScrollRoute.Swipe -> if (!detector.observe(sample)) return
         }
-        if (!detector.observe(sample)) return
         settleJob?.cancel()
         settleJob = scope?.launch {
-            delay(280)
+            delay(SETTLE_DELAY_MS)
             if (eligibleScreen() && canMeasure(settings.tracking, settings.paused,
                     foreground, window, id, sample.window)) {
                 recordMeasurement(id, settings, sample, detector.settle(display.frame.height()))
@@ -204,7 +198,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     private fun resetSwipe() {
         settleJob?.cancel()
         settleJob = null
-        mirroredListAt = null
         detector.reset()
     }
 

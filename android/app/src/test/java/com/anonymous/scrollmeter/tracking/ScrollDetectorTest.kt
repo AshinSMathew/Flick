@@ -16,6 +16,26 @@ class ScrollDetectorTest {
     private fun page(time: Long, index: Int) =
         ScrollSample(7, "VerticalViewPager", time, 0, null, 0, -1, -1, index, index, 12, pager = true)
 
+    @Test fun shortsParentsMustFollowTheListWithinTheSettleWindow() {
+        val list = scroll(100, 500).copy(youtube = true)
+        val parent = list.copy(container = "android.widget.FrameLayout", time = 380)
+        assertEquals(ScrollRoute.Ignore, detector.route(parent, false))
+        assertEquals(ScrollRoute.Swipe, detector.route(list, false))
+        assertEquals(ScrollRoute.Swipe, detector.route(parent, true))
+        assertEquals(ScrollRoute.Ignore, detector.route(parent.copy(time = 381), false))
+        assertEquals(ScrollRoute.Ignore, detector.route(parent.copy(time = 99), true))
+        detector.reset()
+        assertEquals(ScrollRoute.Ignore, detector.route(parent, false))
+    }
+
+    @Test fun pendingSwipeSuppressesUnrelatedPixelEvents() {
+        val feed = scroll(100, 50)
+        assertEquals(ScrollRoute.Pixels, detector.route(feed, false))
+        assertEquals(ScrollRoute.Ignore, detector.route(feed, true))
+        assertEquals(ScrollRoute.Swipe, detector.route(page(101, 1), true))
+        assertEquals(ScrollRoute.Pixels, detector.route(feed.copy(youtube = true, count = 10), false))
+    }
+
     @Test fun convertsReportedPixelsAndFullViewport() {
         assertEquals(25_400L, toMicrometres(400, viewport, 400f, null))
         assertEquals(148_000L, toMicrometres(viewport.toLong(), viewport, 400f, 14.8))
@@ -142,8 +162,8 @@ class ScrollDetectorTest {
     }
 
     @Test fun supportedPackagesAndShortsContextsAreExplicit() {
-        assertEquals(setOf("com.instagram.android", "com.google.android.youtube", "com.zhiliaoapp.musically",
-            "com.ss.android.ugc.trill", "com.facebook.katana"), supportedPackages)
+        assertEquals(listOf("Instagram", "YouTube"), supportedApps.map { it.name })
+        assertEquals(setOf("com.instagram.android", "com.google.android.youtube"), supportedPackages)
         assertTrue(isShortsPager("com.google.android.youtube", "ReelWatchActivity", "ViewPager", -1))
         assertFalse(isShortsPager("com.google.android.youtube", "HomeActivity", "ViewPager", -1))
     }

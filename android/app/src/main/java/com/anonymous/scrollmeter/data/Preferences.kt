@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -31,12 +32,14 @@ data class Settings(
     val x: Float = 1f,
     val y: Float = 0.15f,
     val calibration: Double? = null,
-    val theme: ThemeChoice = ThemeChoice.System,
+    val theme: ThemeChoice = ThemeChoice.Dark,
     val onboarding: Boolean = false,
     val paused: Boolean = false,
+    val dailyLimitMetres: Int = 100,
 )
 
 class Preferences(private val context: Context, private val scope: CoroutineScope) {
+    private val defaults = Settings()
     private val tracking = booleanPreferencesKey("tracking")
     private val apps = stringSetPreferencesKey("apps")
     private val overlay = booleanPreferencesKey("overlay")
@@ -47,6 +50,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val calibration = doublePreferencesKey("calibration")
     private val theme = stringPreferencesKey("theme")
     private val onboarding = booleanPreferencesKey("onboarding")
+    private val limit = intPreferencesKey("daily_limit_metres")
     private val paused = booleanPreferencesKey("paused")
     val state = MutableStateFlow<Settings?>(null)
     val error = MutableStateFlow(false)
@@ -55,10 +59,18 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         scope.launch {
             context.store.data.map { values ->
                 Settings(
-                    values[tracking] ?: true, values[apps].orEmpty().intersect(supportedPackages), values[overlay] ?: true,
-                    values[size] ?: 1f, values[opacity] ?: 1f, values[x] ?: 1f, values[y] ?: .15f,
-                    values[calibration], ThemeChoice.entries.find { it.name == values[theme] }
-                        ?: ThemeChoice.System, values[onboarding] ?: false, values[paused] ?: false,
+                    tracking = values[tracking] ?: defaults.tracking,
+                    apps = values[apps].orEmpty().intersect(supportedPackages),
+                    overlay = values[overlay] ?: defaults.overlay,
+                    size = values[size] ?: defaults.size,
+                    opacity = values[opacity] ?: defaults.opacity,
+                    x = values[x] ?: defaults.x,
+                    y = values[y] ?: defaults.y,
+                    calibration = values[calibration],
+                    theme = ThemeChoice.entries.find { it.name == values[theme] } ?: defaults.theme,
+                    onboarding = values[onboarding] ?: defaults.onboarding,
+                    paused = values[paused] ?: defaults.paused,
+                    dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
                 )
             }.retryWhen { failure, _ ->
                 if (failure !is IOException) return@retryWhen false
@@ -82,6 +94,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
+    fun dailyLimit(metres: Int) = edit { it[limit] = metres.coerceIn(1, 10000) }
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }
     fun pause(value: Boolean) = edit { it[paused] = value }
     fun overlay(enabled: Boolean) = edit { it[overlay] = enabled }

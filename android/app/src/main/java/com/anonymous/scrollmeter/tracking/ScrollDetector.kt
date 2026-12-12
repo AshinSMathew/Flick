@@ -31,7 +31,36 @@ internal fun canMeasure(
     eventWindow: Int,
 ): Boolean = enabled && !paused && foreground == packageId && window == eventWindow
 
+internal const val SETTLE_DELAY_MS = 280L
+
+internal enum class ScrollRoute { Ignore, Pixels, Swipe }
+
 class ScrollDetector {
+    private var mirroredListAt: Long? = null
+
+    // Shorts can send the same movement through a list and two parent views.
+    // Keep the related events together until the swipe has settled.
+    internal fun route(sample: ScrollSample, settling: Boolean): ScrollRoute {
+        if (sample.youtube && sample.maxY <= 0 && sample.count <= 0) {
+            when (sample.container.substringAfterLast('.')) {
+                "RecyclerView" -> {
+                    mirroredListAt = sample.time
+                    return ScrollRoute.Swipe
+                }
+                "ViewGroup", "FrameLayout" -> {
+                    val listTime = mirroredListAt ?: return ScrollRoute.Ignore
+                    return if (sample.time - listTime in 0..SETTLE_DELAY_MS) ScrollRoute.Swipe
+                    else ScrollRoute.Ignore
+                }
+            }
+        }
+        return when {
+            sample.pager -> ScrollRoute.Swipe
+            settling -> ScrollRoute.Ignore
+            else -> ScrollRoute.Pixels
+        }
+    }
+
     // The service waits for the snap animation to stop before calling settle().
     private var baseline: ScrollSample? = null
     private var page: ScrollSample? = null
@@ -49,6 +78,7 @@ class ScrollDetector {
     private val pixelEvents = LinkedHashSet<ScrollSample>()
 
     fun reset() {
+        mirroredListAt = null
         baseline = null
         pixelBaseline = null
         pixelEvents.clear()
