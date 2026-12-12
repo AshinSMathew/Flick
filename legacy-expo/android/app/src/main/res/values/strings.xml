@@ -1,5 +1,0 @@
-<resources>
-  <string name="app_name">ScrollMeter</string>
-  <string name="user_interface_style">automatic</string>
-  <string name="accessibility_service_description">Tracks physical scroll distance on Instagram Reels, YouTube Shorts, and TikTok to display floating meter overlay.</string>
-</resources>

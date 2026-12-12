@@ -13,7 +13,7 @@ cd android
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-The debug APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk`. The native project retains the application ID `com.anonymous.scrollmeter`. The previous Expo implementation is archived in `legacy-expo`. Native statistics begin with the new Room database.
+The debug APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk`. The native project retains the application ID `com.anonymous.scrollmeter`. Native statistics begin with the new Room database.
 
 ## Measurement and compatibility
 
