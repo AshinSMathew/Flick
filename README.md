@@ -1,32 +1,56 @@
 <p align="center">
-  <img src="assets/icon.png" width="104" height="104" alt="Scroll Meter app icon">
+  <img src="assets/icon.png" width="88" height="88" alt="Scroll Meter app icon">
 </p>
 
 <h1 align="center">Scroll Meter</h1>
 
-Scroll Meter measures scrolling distance in Instagram, YouTube, Facebook and Facebook Lite. View daily and app-specific totals, set distance limits, and keep a floating counter visible while you use a supported app. Statistics and settings are stored on your device.
+<p align="center">Every scroll counts.</p>
 
-## Download
+<p align="center">
+  <a href="https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk"><strong>Download APK</strong></a>
+  · <a href="https://github.com/AshinSMathew/ScrollMeter/releases/latest">Release notes</a>
+  · Android 8.0+
+</p>
 
-[Download the latest signed APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) · [Release notes](https://github.com/AshinSMathew/ScrollMeter/releases/latest)
+Scroll Meter estimates how far you scroll in Instagram, YouTube, Facebook and Facebook Lite. A draggable counter shows your daily total as you switch apps. Open the dashboard to compare apps, review your history and set daily limits.
 
-Scroll Meter supports Android 8.0 and later.
+<p align="center">
+  <img src="assets/scroll-meter.gif" width="704" alt="Scroll Meter demo showing the floating counter rising from 12.80 m to 13.85 m across three apps, followed by the dashboard and weekly history">
+  <br>
+  <em>Simulated demonstration with example distances.</em>
+</p>
 
-Open **Settings → Software update** to check manually or disable automatic checks. Release builds can download and verify an update before Android asks you to install it. See [Publishing updates](RELEASING.md) for signing instructions and debug build compatibility.
+## Getting started
 
-## Install on Android
+1. [Download the latest APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) and open it on your Android device.
+2. If Android prompts you, allow your browser or file manager to install apps from this source.
+3. Open Scroll Meter and follow the setup instructions to enable its accessibility service.
+4. Choose which installed apps to track. You can select Facebook and Facebook Lite independently.
+5. Tap the distance ring on **Home** to set overall and per-app limits. Allow notifications if you want alerts.
 
-1. Download the APK on your phone.
-2. Open it and allow your browser or file manager to install unknown apps if Android asks.
-3. Open Scroll Meter and follow setup to enable its Accessibility Service.
-4. Select the installed apps you want to track. Facebook and Facebook Lite can be selected independently.
-5. Tap the distance ring on Home to set daily limits and enable alerts.
+Use **Settings → Floating widget** to show or hide the counter. Drag it to reposition it over a supported app.
 
-Accessibility access is required to receive scrolling events. Scroll Meter uses app identifiers and numerical scroll data to calculate distance. It does not read window contents. Measurement coverage depends on the events provided by each app.
+## How measurement works
 
-## Build and install with USB debugging
+Scroll Meter uses numerical scroll events from Android to estimate how far content moves across the screen. For supported full-screen feeds, a completed page change counts as approximately one usable screen height. Results depend on the events each app provides.
 
-Clone the repository and open PowerShell in the project directory. Install JDK 17 and Android SDK Platform 35, and enable USB debugging on your phone.
+## Privacy
+
+Tracking works offline without an account. Statistics and preferences stay on your device and are excluded from Android backups. Scroll Meter does not read screen contents or send scrolling data to GitHub.
+
+Only update checks and APK downloads use the internet. GitHub receives standard connection information, including your IP address.
+
+## Updates
+
+Release builds check for updates when you open the app, at most once every 24 hours after a successful check. Go to **Settings → Software update** to check manually or turn off automatic checks. Scroll Meter verifies the downloaded APK before Android asks you to confirm installation.
+
+## Development
+
+Install Git, JDK 17, Android SDK Platform 35 and Android SDK Platform-Tools. Connect your phone over USB, enable USB debugging and authorize the computer.
+
+### Build and install
+
+Run in PowerShell using the default Windows Android SDK location.
 
 ```powershell
 git clone https://github.com/AshinSMathew/ScrollMeter.git
@@ -36,21 +60,23 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 & $adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-To build and install later changes, run these commands from the `android` directory:
+Open Scroll Meter from your phone’s app list.
+
+### Update a debug installation
+
+After changing the source, run these commands from the `android` directory.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-& $adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Gradle creates the APK at `app/build/outputs/apk/debug/app-debug.apk`. To launch it from the phone, open Scroll Meter from the app list.
+Android requires the same signing key for an in-place update. Switching between debug and release builds can require uninstalling the app, which erases local data.
 
-## Project checks
+### Tests and lint
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
-## Privacy
-
-Scroll Meter stores statistics and settings locally. Only update checks and APK downloads use the internet. GitHub receives normal network requests, including the connecting IP address. Scroll Meter sends no statistics, preferences or device identifiers. Tracking works offline. There are no analytics or cloud storage. Data is excluded from Android backup.
+See the [release guide](RELEASING.md) for signing and publishing APKs.
