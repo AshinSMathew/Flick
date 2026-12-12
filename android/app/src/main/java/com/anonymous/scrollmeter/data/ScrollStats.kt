@@ -101,7 +101,7 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
 
     fun flushSoon() { scope.launch { flush() } }
 
-    private suspend fun flush() = mutex.withLock {
+    internal suspend fun flush() = mutex.withLock {
         try {
             if (!loaded) {
                 dao.all().associateByTo(committed) { it.date to it.packageId }

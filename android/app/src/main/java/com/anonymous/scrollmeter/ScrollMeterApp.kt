@@ -37,6 +37,7 @@ data class TrackingStatus(
 
 class ScrollMeterApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val updates by lazy { com.anonymous.scrollmeter.updates.Updates(this, scope) }
     internal val limitNotifier by lazy { LimitNotifier(this) }
     val preferences by lazy { Preferences(this, scope) }
     val stats by lazy {

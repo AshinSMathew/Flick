@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -13,11 +15,26 @@ android {
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
+        val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
+            .getOrElse("https://raw.githubusercontent.com/AshinSMathew/ScrollMeter/main/update.json")
+        val uri = URI(endpoint)
+        require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null)
+        buildConfigField("String", "UPDATE_URL", "\"$endpoint\"")
     }
 
-    signingConfigs.getByName("debug") { storeFile = file("debug.keystore") }
+    if (file("debug.keystore").exists()) {
+        signingConfigs.getByName("debug") { storeFile = file("debug.keystore") }
+    }
+    val releaseKey = signingConfigs.create("privateRelease") {
+        storeFile = System.getenv("SCROLL_STORE_FILE")?.let { file(it) }
+        storePassword = System.getenv("SCROLL_STORE_PASSWORD")
+        keyAlias = System.getenv("SCROLL_KEY_ALIAS")
+        keyPassword = System.getenv("SCROLL_KEY_PASSWORD")
+        require(storeFile?.name != "debug.keystore")
+    }
+    buildTypes.getByName("release") { signingConfig = releaseKey }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -42,6 +59,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+    implementation("com.google.code.gson:gson:2.10.1")
     testImplementation("junit:junit:4.13.2")
 }
 

@@ -1,0 +1,8 @@
+{
+  "versionCode": 3,
+  "versionName": "2.1",
+  "apkUrl": "<paste the browser download URL of the published GitHub release asset>",
+  "sha256": "<replace with the 64 hexadecimal digits from Get-FileHash>",
+  "changelog": "Check for updates and install verified APKs from Settings.",
+  "fileSizeBytes": 0
+}

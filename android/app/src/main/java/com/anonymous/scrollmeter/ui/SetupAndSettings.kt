@@ -77,6 +77,7 @@ internal fun Onboarding(enabled: Boolean, connected: Boolean, open: () -> Unit, 
 
 @Composable
 internal fun SettingsScreen(
+    updates: com.anonymous.scrollmeter.updates.Updates,
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
     live: List<DailyScrollStats>, accessibility: () -> Unit, clear: () -> Unit,
 ) {
@@ -130,9 +131,10 @@ internal fun SettingsScreen(
             }
         }
     }
+    UpdatePanel(updates)
     Panel {
         Section("Local data")
-        Body("Daily totals and settings stay on this device. Scroll Meter works offline and excludes its records from backup.")
+        Body("Daily totals and settings stay on this device. Scroll Meter works offline and excludes its records from backup. It connects to GitHub only to check for and download updates.")
         TextButton(onClick = { showDelete = true }) { Text("Delete all statistics", color = MaterialTheme.colorScheme.error) }
     }
     if (BuildConfig.DEBUG) Panel {
@@ -206,7 +208,7 @@ private fun SliderSetting(label: String, value: Float, range: ClosedFloatingPoin
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(checked, role = Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically) {

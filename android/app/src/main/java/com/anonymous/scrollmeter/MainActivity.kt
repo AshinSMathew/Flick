@@ -39,6 +39,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as ScrollMeterApp).updates.opened()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshPermission()

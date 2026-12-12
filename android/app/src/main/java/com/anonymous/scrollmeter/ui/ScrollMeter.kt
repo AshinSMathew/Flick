@@ -74,6 +74,7 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
     MaterialTheme(colorScheme = if (dark) darkColors else lightColors, typography = meterType,
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp))) {
+        UpdateDialog(app.updates)
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
@@ -110,7 +111,7 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                             when (tab) {
                                 0 -> Home(today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
                                 1 -> History(today, rows, live)
-                                2 -> SettingsScreen(config, enabled, connected, app.preferences, live, openAccessibility) {
+                                2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, live, openAccessibility) {
                                     app.clearStatistics()
                                 }
                             }

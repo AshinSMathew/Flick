@@ -8,9 +8,9 @@ Scroll Meter measures scrolling distance in Instagram and YouTube. View daily an
 
 ## Download
 
-[Download the latest debug APK](https://github.com/AshinSMathew/ScrollMeter/raw/main/android/app/build/outputs/apk/debug/app-debug.apk)
+Download a signed APK from [GitHub Releases](https://github.com/AshinSMathew/ScrollMeter/releases) when available. Scroll Meter supports Android 8.0 and later.
 
-The APK is a debug build for personal use. It supports Android 8.0 and later.
+Open **Settings → Software update** to check manually or disable automatic checks. Release builds can download and verify an update before Android asks you to install it. See [Publishing updates](RELEASING.md) for signing instructions and debug build compatibility.
 
 ## Install on Android
 
@@ -28,7 +28,7 @@ Clone the repository and open PowerShell in the project directory. Install JDK 1
 ```powershell
 git clone https://github.com/AshinSMathew/ScrollMeter.git
 cd ScrollMeter\android
-.gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleDebug
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 & $adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
@@ -36,7 +36,7 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 To build and install later changes, run these commands from the `android` directory:
 
 ```powershell
-.gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleDebug
 & $adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
@@ -45,9 +45,9 @@ Gradle creates the APK at `app/build/outputs/apk/debug/app-debug.apk`. To launch
 ## Project checks
 
 ```powershell
-.gradlew.bat :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
 ## Privacy
 
-Scroll Meter stores statistics and settings locally. It has no analytics or cloud storage and does not request Internet access. Data is excluded from Android backup.
+Scroll Meter stores statistics and settings locally. Only update checks and APK downloads use the internet. GitHub receives normal network requests, including the connecting IP address. Scroll Meter sends no statistics, preferences or device identifiers. Tracking works offline. There are no analytics or cloud storage. Data is excluded from Android backup.
