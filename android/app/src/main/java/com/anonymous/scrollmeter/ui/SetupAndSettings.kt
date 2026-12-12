@@ -3,6 +3,7 @@ package com.anonymous.scrollmeter.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,6 +84,22 @@ internal fun SettingsScreen(
     var showCalibration by rememberSaveable { mutableStateOf(false) }
     var showDisclosure by rememberSaveable { mutableStateOf(false) }
     Panel {
+        Section("Floating widget")
+        Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
+        Body(when {
+            !config.overlay -> "Turn this on to show the counter again in your selected apps."
+            !config.tracking -> "Enable tracking below to display the counter."
+            !status.connected -> "Enable Scroll Meter in Android accessibility settings to display the counter."
+            config.apps.isEmpty() -> "Select an app below to display the counter."
+            else -> "The counter appears when you open a selected app."
+        })
+        if (config.overlay) {
+            SliderSetting("Size", config.size, .8f..1.3f) { prefs.size(it) }
+            SliderSetting("Opacity", config.opacity, .55f..1f) { prefs.opacity(it) }
+            TextButton(onClick = { prefs.position(1f, .15f) }) { Text("Reset widget position") }
+        }
+    }
+    Panel {
         Section("Tracking")
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
@@ -89,13 +107,6 @@ internal fun SettingsScreen(
         AppSelection(config.apps) { packages, value -> prefs.select(packages, value) }
     }
     LimitPanel(config, prefs, live)
-    Panel {
-        Section("Floating widget")
-        Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
-        SliderSetting("Size", config.size, .8f..1.3f) { prefs.size(it) }
-        SliderSetting("Opacity", config.opacity, .55f..1f) { prefs.opacity(it) }
-        TextButton(onClick = { prefs.position(1f, .15f) }) { Text("Reset widget position") }
-    }
     Panel {
         Section("Measurement")
         Body("Feeds use Android’s reported scroll movement. Confirmed page changes use an estimate of the usable screen height. Scroll Meter measures content travel.")
@@ -196,9 +207,11 @@ private fun SliderSetting(label: String, value: Float, range: ClosedFloatingPoin
 
 @Composable
 private fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(checked, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, change, Modifier.semantics { contentDescription = label })
+        Switch(checked, onCheckedChange = null)
     }
 }
 

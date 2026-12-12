@@ -79,10 +79,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
                     app.preferences.pause(next.paused)
                 }
             },
-            hide = {
-                prefs?.let { updatePreferences(it.copy(overlay = false)) }
-                app.preferences.overlay(false)
-            },
             open = {
                 changeWindow(null, -1, null)
                 render()

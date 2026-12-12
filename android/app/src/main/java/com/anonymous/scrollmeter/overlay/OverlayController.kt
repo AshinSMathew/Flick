@@ -28,7 +28,6 @@ class OverlayController(
     private val detached: () -> Unit,
     private val moved: (Float, Float) -> Unit,
     private val pause: () -> Unit,
-    private val hide: () -> Unit,
     private val open: () -> Unit,
 ) {
     private val accent = Color.rgb(184, 243, 107)
@@ -152,7 +151,6 @@ class OverlayController(
         detail.addView(appDistance)
         pauseButton = action("Pause tracking", pause)
         action("Minimize") { expand(false) }
-        action("Hide widget", hide)
         action("Open Scroll Meter", open)
 
         handle.setOnClickListener { expand(detail.visibility != View.VISIBLE) }
