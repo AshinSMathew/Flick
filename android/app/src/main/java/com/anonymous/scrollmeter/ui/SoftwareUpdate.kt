@@ -1,5 +1,7 @@
 package com.anonymous.scrollmeter.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,11 +18,30 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
+private fun GitHubReleaseButton() {
+    val context = LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    Column {
+        Button(onClick = {
+            val page = Uri.parse("https://github.com/AshinSMathew/ScrollMeter/releases/latest")
+            failed = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, page)) }.isFailure
+        }) { Text("Open GitHub release") }
+        if (failed) Body("Open github.com/AshinSMathew/ScrollMeter/releases in a browser.")
+    }
+}
+
+private const val DEBUG_INFO = "This debug build uses a different signing key. To get in-app updates, install the GitHub release. Uninstalling this build erases its statistics and settings."
+
+@Composable
 internal fun UpdatePanel(updates: Updates) {
     val s by updates.state.collectAsStateWithLifecycle()
     Panel {
         Section("Software update")
-        Detail("Current version", s.installed.ifEmpty { "—" })
+        Detail(if (BuildConfig.DEBUG) "Debug version" else "Current version", s.installed.ifEmpty { "—" })
+        if (BuildConfig.DEBUG) {
+            Body(DEBUG_INFO)
+            GitHubReleaseButton()
+        }
         Body("Last checked " + if (s.last == 0L) "· Never" else
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.last)))
         Toggle("Automatic update checks", s.auto, updates::toggle)
@@ -56,7 +77,7 @@ internal fun UpdateDialog(updates: Updates) {
                 r.size?.let { Detail("Download", size(it)) }
                 Section("Release notes")
                 Body(r.notes)
-                if (BuildConfig.DEBUG) Body("Debug builds require a USB update with the original debug key.")
+                if (BuildConfig.DEBUG) Body(DEBUG_INFO)
                 if (s.ready && !allowed) Body("Android needs permission for Scroll Meter to open this APK. Allow installs from this source, then return here and tap Install. Android will ask for confirmation.")
                 if (s.message.isNotEmpty()) Body(s.message)
                 s.bytes?.let { bytes ->
@@ -72,7 +93,9 @@ internal fun UpdateDialog(updates: Updates) {
             }
         },
         confirmButton = {
-            if (!BuildConfig.DEBUG && !s.busy) {
+            if (BuildConfig.DEBUG) {
+                GitHubReleaseButton()
+            } else if (!s.busy) {
                 Button(onClick = { if (s.ready) updates.install(context) else updates.start() }) {
                     Text(when {
                         s.ready -> if (allowed) "Install" else "Open Android settings"

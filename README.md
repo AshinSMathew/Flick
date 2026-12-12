@@ -44,6 +44,15 @@ Only update checks and APK downloads use the internet. GitHub receives standard 
 
 Release builds check for updates when you open the app, at most once every 24 hours after a successful check. Go to **Settings → Software update** to check manually or turn off automatic checks. Scroll Meter verifies the downloaded APK before Android asks you to confirm installation.
 
+### Try an update without USB
+
+Use a spare Android device with no Scroll Meter installation. A debug build uses a different signing key and uninstalling it erases its local data.
+
+1. Install the [signed 1.0.0 APK](https://github.com/AshinSMathew/ScrollMeter/releases/download/v1.0.0/ScrollMeter.apk) from the phone browser. Finish setup and record a daily total and a setting.
+2. Open **Settings → Software update → Check for updates**. If the prompt appears automatically, choose **Remind me later** first.
+3. Select **Download and install**. If prompted, allow Scroll Meter to install apps from this source. Return to Scroll Meter, tap **Install** and confirm **Update** in Android.
+4. Reopen Scroll Meter. Confirm the new version, saved totals and settings. Check again to confirm it reports the latest version.
+
 ## Development
 
 Install Git, JDK 17, Android SDK Platform 35 and Android SDK Platform-Tools. Connect your phone over USB, enable USB debugging and authorize the computer.
