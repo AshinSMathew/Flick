@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,13 +21,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.anonymous.scrollmeter.R
 import com.anonymous.scrollmeter.TrackingStatus
 import com.anonymous.scrollmeter.data.DailyScrollStats
 import com.anonymous.scrollmeter.data.Preferences
+import com.anonymous.scrollmeter.data.LimitScope
+import com.anonymous.scrollmeter.data.MICROMETRES_PER_METRE
 import com.anonymous.scrollmeter.data.Settings
 import com.anonymous.scrollmeter.formatDistance
 import com.anonymous.scrollmeter.tracking.supportedApps
@@ -92,7 +92,12 @@ internal fun Home(
                 supportedApps.any { it.name == name && it.packages.any(prefs.apps::contains) } }
             if (listed.isEmpty()) Body("Choose apps to start measuring.")
             listed.sortedByDescending { data.current[it] ?: 0 }.forEach { name ->
-                DistanceRow(name, data.current[name] ?: 0, data.total)
+                val distance = data.current[name] ?: 0
+                DistanceRow(name, distance, data.total)
+                val scope = LimitScope.entries.firstOrNull { it.label == name }
+                scope?.metres(prefs)?.let { metres ->
+                    Body(if (distance > metres * MICROMETRES_PER_METRE) "Exceeded the $metres m limit" else "Daily limit · $metres m")
+                }
             }
         }
     }
@@ -107,10 +112,7 @@ internal fun Home(
             Column(verticalArrangement = gap) { meter(); chart(); ranking(); Milestones(data) { editing = true } }
         }
     }
-    if (editing) LimitDialog(prefs.dailyLimitMetres, { editing = false }) {
-        preferences.dailyLimit(it)
-        editing = false
-    }
+    if (editing) LimitDialog(prefs, preferences) { editing = false }
 }
 
 @Composable
@@ -290,7 +292,7 @@ private fun Milestones(data: DashboardData, edit: () -> Unit) {
         Button(onClick = edit, shape = RoundedCornerShape(12.dp)) {
             Glyph(Mark.Target)
             Spacer(Modifier.width(8.dp))
-            Text("Edit daily limit")
+            Text("Edit limits and alerts")
         }
     }
     Panel {
@@ -309,22 +311,4 @@ private fun Milestones(data: DashboardData, edit: () -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun LimitDialog(current: Int, dismiss: () -> Unit, save: (Int) -> Unit) {
-    var input by rememberSaveable { mutableStateOf(current.toString()) }
-    val metres = input.toIntOrNull()
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Daily scroll limit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Body("The ring shows how much of this distance you’ve scrolled. Tracking continues after you reach the limit.")
-                OutlinedTextField(input, { input = it.filter(Char::isDigit).take(5) },
-                    label = { Text("Metres") }, singleLine = true, supportingText = { Text("1 to 10,000 m") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            }
-        }, confirmButton = {
-            TextButton(enabled = metres != null && metres in 1..10000,
-                onClick = { metres?.let(save) }) { Text("Save") }
-        }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }

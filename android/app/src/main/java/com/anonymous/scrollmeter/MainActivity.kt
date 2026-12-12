@@ -42,7 +42,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermission()
-        (application as ScrollMeterApp).refreshDay()
+        (application as ScrollMeterApp).apply {
+            refreshDay()
+            limitNotifier.refreshPermission()
+        }
     }
 
     private fun refreshPermission() {

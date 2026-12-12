@@ -22,6 +22,7 @@ import com.anonymous.scrollmeter.R
 import com.anonymous.scrollmeter.TrackingStatus
 import com.anonymous.scrollmeter.data.Preferences
 import com.anonymous.scrollmeter.data.Settings
+import com.anonymous.scrollmeter.data.DailyScrollStats
 import com.anonymous.scrollmeter.data.ThemeChoice
 import com.anonymous.scrollmeter.formatDistance
 import com.anonymous.scrollmeter.tracking.appName
@@ -75,7 +76,7 @@ internal fun Onboarding(enabled: Boolean, connected: Boolean, open: () -> Unit, 
 @Composable
 internal fun SettingsScreen(
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
-    accessibility: () -> Unit, clear: () -> Unit,
+    live: List<DailyScrollStats>, accessibility: () -> Unit, clear: () -> Unit,
 ) {
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showCalibration by rememberSaveable { mutableStateOf(false) }
@@ -87,6 +88,7 @@ internal fun SettingsScreen(
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(config.apps) { packages, value -> prefs.select(packages, value) }
     }
+    LimitPanel(config, prefs, live)
     Panel {
         Section("Floating widget")
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }

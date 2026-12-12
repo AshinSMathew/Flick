@@ -36,6 +36,10 @@ data class Settings(
     val onboarding: Boolean = false,
     val paused: Boolean = false,
     val dailyLimitMetres: Int = 100,
+    val instagramLimitMetres: Int? = null,
+    val youtubeLimitMetres: Int? = null,
+    val limitAlerts: Boolean = false,
+    val sentAlerts: Set<String> = emptySet(),
 )
 
 class Preferences(private val context: Context, private val scope: CoroutineScope) {
@@ -51,6 +55,10 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val theme = stringPreferencesKey("theme")
     private val onboarding = booleanPreferencesKey("onboarding")
     private val limit = intPreferencesKey("daily_limit_metres")
+    private val instagramLimit = intPreferencesKey("instagram_limit_metres")
+    private val youtubeLimit = intPreferencesKey("youtube_limit_metres")
+    private val alerts = booleanPreferencesKey("limit_alerts")
+    private val receipts = stringSetPreferencesKey("sent_limit_alerts")
     private val paused = booleanPreferencesKey("paused")
     val state = MutableStateFlow<Settings?>(null)
     val error = MutableStateFlow(false)
@@ -71,6 +79,10 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     onboarding = values[onboarding] ?: defaults.onboarding,
                     paused = values[paused] ?: defaults.paused,
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
+                    instagramLimitMetres = values[instagramLimit],
+                    youtubeLimitMetres = values[youtubeLimit],
+                    limitAlerts = values[alerts] ?: false,
+                    sentAlerts = values[receipts].orEmpty(),
                 )
             }.retryWhen { failure, _ ->
                 if (failure !is IOException) return@retryWhen false
@@ -94,7 +106,20 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun dailyLimit(metres: Int) = edit { it[limit] = metres.coerceIn(1, 10000) }
+    fun saveLimits(overall: Int, instagram: Int?, youtube: Int?, notify: Boolean) = edit {
+        it[limit] = overall.coerceIn(limitRange)
+        if (instagram == null) it.remove(instagramLimit) else it[instagramLimit] = instagram.coerceIn(limitRange)
+        if (youtube == null) it.remove(youtubeLimit) else it[youtubeLimit] = youtube.coerceIn(limitRange)
+        it[alerts] = notify
+    }
+
+    fun markSent(sent: List<LimitAlert>) = edit {
+        val day = sent.first().day
+        val existing = it[receipts].orEmpty().filter { key -> key.startsWith("$day/") }
+        it[receipts] = (existing + sent.map { alert -> alert.receipt }).toSet()
+    }
+
+    fun clearAlerts() = edit { it.remove(receipts) }
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }
     fun pause(value: Boolean) = edit { it[paused] = value }
     fun overlay(enabled: Boolean) = edit { it[overlay] = enabled }

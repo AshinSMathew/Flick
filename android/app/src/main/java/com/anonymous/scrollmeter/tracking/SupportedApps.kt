@@ -13,9 +13,12 @@ data class SupportedApp(val name: String, val packages: Set<String>) {
     }
 }
 
+const val INSTAGRAM = "com.instagram.android"
+const val YOUTUBE = "com.google.android.youtube"
+
 val supportedApps = listOf(
-    SupportedApp("Instagram", setOf("com.instagram.android")),
-    SupportedApp("YouTube", setOf("com.google.android.youtube")),
+    SupportedApp("Instagram", setOf(INSTAGRAM)),
+    SupportedApp("YouTube", setOf(YOUTUBE)),
 )
 val supportedPackages = supportedApps.flatMap { it.packages }.toSet()
 fun appName(id: String) = supportedApps.firstOrNull { id in it.packages }?.name ?: id

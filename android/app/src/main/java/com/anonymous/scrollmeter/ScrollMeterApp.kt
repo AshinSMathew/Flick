@@ -37,6 +37,7 @@ data class TrackingStatus(
 
 class ScrollMeterApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val limitNotifier by lazy { LimitNotifier(this) }
     val preferences by lazy { Preferences(this, scope) }
     val stats by lazy {
         val db = Room.databaseBuilder(this, ScrollMeterDatabase::class.java, "scroll_stats.db").build()
@@ -48,6 +49,7 @@ class ScrollMeterApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        scope.launch { limitNotifier.monitor() }
         listen(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 refreshDay()
@@ -67,6 +69,11 @@ class ScrollMeterApp : Application() {
             refreshDay()
             scheduleMidnight()
         }
+    }
+
+    fun clearStatistics() = scope.launch {
+        stats.clear().join()
+        if (!stats.error.value) preferences.clearAlerts()
     }
 
     fun refreshDay() {

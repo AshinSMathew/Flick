@@ -110,8 +110,8 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                             when (tab) {
                                 0 -> Home(today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
                                 1 -> History(today, rows, live)
-                                2 -> SettingsScreen(config, enabled, connected, app.preferences, openAccessibility) {
-                                    app.stats.clear()
+                                2 -> SettingsScreen(config, enabled, connected, app.preferences, live, openAccessibility) {
+                                    app.clearStatistics()
                                 }
                             }
                         }
