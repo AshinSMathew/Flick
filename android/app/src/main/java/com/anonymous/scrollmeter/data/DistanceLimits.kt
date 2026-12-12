@@ -16,13 +16,8 @@ enum class LimitScope(val packageId: String?, val notificationId: Int) {
 
     val label get() = packageId?.let(::appName) ?: "Overall"
 
-    fun metres(settings: Settings): Int? = when (this) {
-        Overall -> settings.dailyLimitMetres
-        Instagram -> settings.instagramLimitMetres
-        YouTube -> settings.youtubeLimitMetres
-        Facebook -> settings.facebookLimitMetres
-        FacebookLite -> settings.facebookLiteLimitMetres
-    }
+    fun metres(settings: Settings): Int? =
+        if (this == Overall) settings.dailyLimitMetres else settings.appLimits[this]
 
     fun distance(rows: List<DailyScrollStats>): Long =
         rows.sumOf { if (packageId == null || it.packageId == packageId) it.total else 0L }

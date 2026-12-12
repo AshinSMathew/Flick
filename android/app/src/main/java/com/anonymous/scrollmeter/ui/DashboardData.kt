@@ -21,13 +21,16 @@ internal data class DashboardData(
 internal fun dashboardData(
     today: LocalDate, saved: List<DailyScrollStats>, live: List<DailyScrollStats>, limitMetres: Int,
 ): DashboardData {
-    val rows = saved.filter { it.date < today.toString() } + live.filter { it.date == today.toString() }
+    val date = today.toString()
+    val todayRows = live.filter { it.date == date }
+    val rows = saved.filter { it.date < date } + todayRows
     val week = (6L downTo 0L).map { today.minusDays(it) }
     fun daily(data: List<DailyScrollStats>) = data.groupBy { LocalDate.parse(it.date) }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
-    val current = live.filter { it.date == today.toString() }.groupBy { appName(it.packageId) }
+    val current = todayRows.groupBy { appName(it.packageId) }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
-    val byApp = rows.filter { it.date >= week.first().toString() }.groupBy { appName(it.packageId) }
+    val weekStart = week.first().toString()
+    val byApp = rows.filter { it.date >= weekStart }.groupBy { appName(it.packageId) }
         .mapValues { (_, entries) -> daily(entries) }
     return DashboardData(today, current, daily(rows), week, byApp, limitMetres * 1_000_000L)
 }

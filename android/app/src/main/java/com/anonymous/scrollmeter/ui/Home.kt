@@ -46,8 +46,8 @@ internal fun Home(
     }
     var editing by rememberSaveable { mutableStateOf(false) }
     val apps = supportedApps.filter { app ->
-        app.packages.any { it in installed } && (app.packages.any { it in prefs.apps } || app.name in data.byApp)
-    }.map { it.name }
+        app.packageId in installed && (app.packageId in prefs.apps || app.name in data.byApp)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
@@ -79,7 +79,7 @@ internal fun Home(
         }
     }
     val chart: @Composable () -> Unit = {
-        Weekly(data, apps)
+        Weekly(data, apps.map { it.name })
         Insight(data)
     }
     val ranking: @Composable () -> Unit = {
@@ -88,13 +88,13 @@ internal fun Home(
                 Box(Modifier.weight(1f)) { Section("Today by app") }
                 TextButton(onClick = openSettings) { Text("Manage") }
             }
-            val listed = apps.filter { name -> name in data.current ||
-                supportedApps.any { it.name == name && it.packages.any(prefs.apps::contains) } }
+            val listed = apps.filter { it.name in data.current || it.packageId in prefs.apps }
             if (listed.isEmpty()) Body("Choose apps to start measuring.")
-            listed.sortedByDescending { data.current[it] ?: 0 }.forEach { name ->
+            listed.sortedByDescending { data.current[it.name] ?: 0 }.forEach { app ->
+                val name = app.name
                 val distance = data.current[name] ?: 0
                 DistanceRow(name, distance, data.total)
-                val scope = LimitScope.entries.firstOrNull { it.label == name }
+                val scope = LimitScope.entries.firstOrNull { it.packageId == app.packageId }
                 scope?.metres(prefs)?.let { metres ->
                     Body(if (distance > metres * MICROMETRES_PER_METRE) "Exceeded the $metres m limit" else "Daily limit · $metres m")
                 }

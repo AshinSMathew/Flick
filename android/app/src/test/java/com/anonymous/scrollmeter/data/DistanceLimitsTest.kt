@@ -11,7 +11,7 @@ import java.time.LocalDate
 class DistanceLimitsTest {
     private val day = LocalDate.of(2026, 12, 31)
     private val enabled = Settings(onboarding = true, apps = setOf(INSTAGRAM, YOUTUBE),
-        dailyLimitMetres = 100, instagramLimitMetres = 60, youtubeLimitMetres = 40, limitAlerts = true)
+        dailyLimitMetres = 100, appLimits = mapOf(LimitScope.Instagram to 60, LimitScope.YouTube to 40), limitAlerts = true)
 
     private fun row(id: String, metres: Int, extra: Long = 0L, date: LocalDate = day): DailyScrollStats {
         val amount = metres * MICROMETRES_PER_METRE + extra
@@ -19,18 +19,18 @@ class DistanceLimitsTest {
     }
 
     @Test fun facebookHasAnIndependentOptionalLimitAndContributesToOverall() {
-        val config = enabled.copy(apps = enabled.apps + FACEBOOK, facebookLimitMetres = 10)
+        val config = enabled.copy(apps = enabled.apps + FACEBOOK, appLimits = enabled.appLimits + (LimitScope.Facebook to 10))
         val rows = listOf(row(FACEBOOK, 10, 1), row(INSTAGRAM, 60), row(YOUTUBE, 30))
         val alerts = exceededLimits(day, config, rows)
         assertEquals(listOf("Overall", "Facebook"), alerts.map { it.scope.label })
         assertEquals(2, alerts.distinctBy { it.receipt }.size)
         assertTrue(exceededLimits(day, config.copy(apps = enabled.apps), rows.take(1)).isEmpty())
-        assertTrue(exceededLimits(day, config.copy(facebookLimitMetres = null), rows.take(1)).isEmpty())
+        assertTrue(exceededLimits(day, config.copy(appLimits = enabled.appLimits), rows.take(1)).isEmpty())
     }
 
     @Test fun facebookAndLiteKeepSeparateTotalsAndAlerts() {
         val config = enabled.copy(apps = setOf(FACEBOOK, FACEBOOK_LITE),
-            facebookLimitMetres = 10, facebookLiteLimitMetres = 10)
+            appLimits = mapOf(LimitScope.Facebook to 10, LimitScope.FacebookLite to 10))
         val rows = listOf(row(FACEBOOK, 11), row(FACEBOOK_LITE, 12))
         val alerts = exceededLimits(day, config, rows)
         assertEquals(listOf("Facebook", "Facebook Lite"), alerts.map { it.scope.label })
@@ -56,7 +56,7 @@ class DistanceLimitsTest {
     }
 
     @Test fun disabledAppsAndBlankLimitsAreSkipped() {
-        val config = enabled.copy(apps = setOf(YOUTUBE), youtubeLimitMetres = null)
+        val config = enabled.copy(apps = setOf(YOUTUBE), appLimits = enabled.appLimits - LimitScope.YouTube)
         assertTrue(exceededLimits(day, config, listOf(row(INSTAGRAM, 61))).isEmpty())
         assertTrue(exceededLimits(day, config, listOf(row(YOUTUBE, 45))).isEmpty())
     }
@@ -91,7 +91,7 @@ class DistanceLimitsTest {
     }
 
     @Test fun highLimitsUseLongArithmetic() {
-        val config = enabled.copy(dailyLimitMetres = 10000, instagramLimitMetres = null)
+        val config = enabled.copy(dailyLimitMetres = 10000, appLimits = enabled.appLimits - LimitScope.Instagram)
         assertTrue(exceededLimits(day, config, listOf(row(INSTAGRAM, 9999))).isEmpty())
         assertEquals(10000, exceededLimits(day, config, listOf(row(INSTAGRAM, 10000, 1))).single().metres)
     }

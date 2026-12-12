@@ -60,9 +60,9 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
             else -> {
                 Text("Choose apps to track", style = MaterialTheme.typography.headlineMedium)
                 Body("Select the installed apps you want Scroll Meter to measure.")
-                AppSelection(installed, selectedPackages.toSet()) { packages, value ->
+                AppSelection(installed, selectedPackages.toSet()) { packageId, value ->
                     val chosen = selectedPackages.toSet()
-                    selectedPackages = ArrayList(if (value) chosen + packages else chosen - packages)
+                    selectedPackages = ArrayList(if (value) chosen + packageId else chosen - packageId)
                 }
                 Button(onClick = { prefs.complete(selectedPackages.toSet().intersect(installed)) }) { Text("Finish setup") }
                 TextButton(onClick = { step = 1 }) { Text("Back") }
@@ -101,7 +101,7 @@ internal fun SettingsScreen(
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
-        AppSelection(installed, config.apps) { packages, value -> prefs.select(packages, value) }
+        AppSelection(installed, config.apps) { id, value -> prefs.select(id, value) }
     }
     Panel {
         Section("Measurement")
@@ -178,15 +178,14 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun AppSelection(available: Set<String>, selected: Set<String>, change: (Set<String>, Boolean) -> Unit) {
+private fun AppSelection(available: Set<String>, selected: Set<String>, change: (String, Boolean) -> Unit) {
     if (available.isEmpty()) Body("No supported apps installed.")
     supportedApps.forEach { app ->
-        val installed = app.packages.intersect(available)
-        if (installed.isEmpty()) return@forEach
+        if (app.packageId !in available) return@forEach
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(app.name, Modifier.weight(1f))
-            Switch(installed.any { it in selected },
-                onCheckedChange = { change(if (it) installed else app.packages, it) },
+            Switch(app.packageId in selected,
+                onCheckedChange = { change(app.packageId, it) },
                 modifier = Modifier.semantics { contentDescription = "Track ${app.name}" })
         }
     }

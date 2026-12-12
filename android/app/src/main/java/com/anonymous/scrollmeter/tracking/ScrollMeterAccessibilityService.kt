@@ -152,8 +152,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             render()
             return
         }
-        val pager = isShortsPager(id, pane, className, event.maxScrollX) ||
-            isPager(id, className, event.maxScrollX, event.maxScrollY)
+        val pager = isPager(id, className, event.maxScrollX, event.maxScrollY, pane)
         val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         if (selected) {
             if (!pager || event.currentItemIndex < 0) return
@@ -179,7 +178,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             if (selected) event.currentItemIndex else event.fromIndex,
             if (selected) event.currentItemIndex else event.toIndex, event.itemCount,
             pager = pager,
-            youtube = id == "com.google.android.youtube",
+            youtube = id == YOUTUBE,
             selected = selected,
         )
         when (detector.route(sample, settling = settleJob?.isActive == true)) {

@@ -55,7 +55,7 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
     val today by app.today.collectAsStateWithLifecycle()
     val rows by app.stats.rows.collectAsStateWithLifecycle()
     val live by app.stats.todayRows.collectAsStateWithLifecycle()
-    fun installedPackages() = supportedApps.flatMap { it.installed(app.packageManager) }.toSet()
+    fun installedPackages() = supportedApps.filter { it.installed(app.packageManager) }.map { it.packageId }.toSet()
     var installed by remember { mutableStateOf(installedPackages()) }
     androidx.lifecycle.compose.LifecycleResumeEffect(app) {
         installed = installedPackages()
@@ -154,7 +154,7 @@ internal fun Detail(label: String, value: String) {
 internal fun DistanceRow(label: String, value: Long, total: Long) {
     val pm = LocalContext.current.packageManager
     val icon = remember(pm, label) {
-        val id = supportedApps.firstOrNull { it.name == label }?.installed(pm)?.firstOrNull()
+        val id = supportedApps.firstOrNull { it.name == label }?.packageId
         try {
             id?.let { pm.getApplicationIcon(it).toBitmap(96, 96).asImageBitmap() }
         } catch (_: android.content.pm.PackageManager.NameNotFoundException) {

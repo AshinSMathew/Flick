@@ -36,10 +36,7 @@ data class Settings(
     val onboarding: Boolean = false,
     val paused: Boolean = false,
     val dailyLimitMetres: Int = 100,
-    val instagramLimitMetres: Int? = null,
-    val youtubeLimitMetres: Int? = null,
-    val facebookLimitMetres: Int? = null,
-    val facebookLiteLimitMetres: Int? = null,
+    val appLimits: Map<LimitScope, Int> = emptyMap(),
     val limitAlerts: Boolean = false,
     val sentAlerts: Set<String> = emptySet(),
 )
@@ -57,10 +54,12 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val theme = stringPreferencesKey("theme")
     private val onboarding = booleanPreferencesKey("onboarding")
     private val limit = intPreferencesKey("daily_limit_metres")
-    private val instagramLimit = intPreferencesKey("instagram_limit_metres")
-    private val youtubeLimit = intPreferencesKey("youtube_limit_metres")
-    private val facebookLimit = intPreferencesKey("facebook_limit_metres")
-    private val facebookLiteLimit = intPreferencesKey("facebook_lite_limit_metres")
+    private val appLimitKeys = mapOf(
+        LimitScope.Instagram to intPreferencesKey("instagram_limit_metres"),
+        LimitScope.YouTube to intPreferencesKey("youtube_limit_metres"),
+        LimitScope.Facebook to intPreferencesKey("facebook_limit_metres"),
+        LimitScope.FacebookLite to intPreferencesKey("facebook_lite_limit_metres"),
+    )
     private val alerts = booleanPreferencesKey("limit_alerts")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
     private val paused = booleanPreferencesKey("paused")
@@ -83,10 +82,9 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     onboarding = values[onboarding] ?: defaults.onboarding,
                     paused = values[paused] ?: defaults.paused,
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
-                    instagramLimitMetres = values[instagramLimit],
-                    youtubeLimitMetres = values[youtubeLimit],
-                    facebookLimitMetres = values[facebookLimit],
-                    facebookLiteLimitMetres = values[facebookLiteLimit],
+                    appLimits = appLimitKeys.mapNotNull { (scope, key) ->
+                        values[key]?.let { scope to it }
+                    }.toMap(),
                     limitAlerts = values[alerts] ?: false,
                     sentAlerts = values[receipts].orEmpty(),
                 )
@@ -115,13 +113,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     fun saveLimits(overall: Int, limits: Map<LimitScope, Int?>, notify: Boolean) = edit {
         it[limit] = overall.coerceIn(limitRange)
         for ((scope, metres) in limits) {
-            val key = when (scope) {
-                LimitScope.Instagram -> instagramLimit
-                LimitScope.YouTube -> youtubeLimit
-                LimitScope.Facebook -> facebookLimit
-                LimitScope.FacebookLite -> facebookLiteLimit
-                LimitScope.Overall -> continue
-            }
+            val key = appLimitKeys[scope] ?: continue
             if (metres == null) it.remove(key) else it[key] = metres.coerceIn(limitRange)
         }
         it[alerts] = notify
@@ -147,9 +139,9 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         if (cm == null) it.remove(calibration) else it[calibration] = cm
     }
     fun theme(value: ThemeChoice) = edit { it[theme] = value.name }
-    fun select(packages: Set<String>, enabled: Boolean) = edit {
+    fun select(packageId: String, enabled: Boolean) = edit {
         val selected = it[apps].orEmpty()
-        it[apps] = if (enabled) selected + packages else selected - packages
+        it[apps] = if (enabled) selected + packageId else selected - packageId
     }
     fun complete(packages: Set<String>) = edit {
         it[apps] = packages
