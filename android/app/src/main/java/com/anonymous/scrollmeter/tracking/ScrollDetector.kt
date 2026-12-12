@@ -69,7 +69,12 @@ class ScrollDetector {
     private var travel = 0L
     private var horizontal = 0L
     private var parentOffset: Int? = null
+    private var lastWasParent = false
     private var wrapDistance = 0L
+    private var wrapSpan = 0L
+    private var lastListDelta = 0L
+    private var crossedOrigin = false
+    private var indexedSteps = 0
     private var multipleItems = false
     private val seen = mutableSetOf<ScrollSample>()
     private var pixelBaseline: ScrollSample? = null
@@ -115,7 +120,12 @@ class ScrollDetector {
         travel = 0
         horizontal = 0
         parentOffset = null
+        lastWasParent = false
         wrapDistance = 0L
+        wrapSpan = 0L
+        lastListDelta = 0L
+        crossedOrigin = false
+        indexedSteps = 0
         multipleItems = false
         pagerBaseline = null
         sawPager = false
@@ -126,16 +136,25 @@ class ScrollDetector {
         if (sample in seen) return false
         if (seen.size >= 128) seen.remove(seen.first())
         seen.add(sample)
+        lastWasParent = false
         val name = sample.container.substringAfterLast('.')
         // YouTube's parent layouts mirror the list and wrap their offsets mid-swipe.
-        if (sample.youtube && source?.endsWith("RecyclerView") == true &&
-            (name == "ViewGroup" || name == "FrameLayout") && sample.maxY == 0) {
+        if (sample.youtube && (name == "ViewGroup" || name == "FrameLayout") &&
+            sample.maxY <= 0 && sample.count <= 0) {
+            // A second parent can report the same snap after the first has been consumed.
+            if (source?.endsWith("RecyclerView") != true) return false
             // A completed Short crosses the origin, then snaps back to zero.
             // Never add the parent delta to the child's travel.
+            if (sample.y != -1 && sample.y.toLong() * vertical < 0) crossedOrigin = true
+            lastWasParent = true
             parentOffset = sample.y
             val delta = sample.dy ?: 0
             if (delta != -1 && delta.toLong() * vertical < 0) {
-                wrapDistance = maxOf(wrapDistance, abs(delta.toLong()))
+                if (abs(delta.toLong()) > wrapDistance) {
+                    wrapDistance = abs(delta.toLong())
+                    // At the wrap, the list advances while the parent resets by one page.
+                    wrapSpan = abs(lastListDelta - delta)
+                }
             }
             return true
         }
@@ -143,6 +162,9 @@ class ScrollDetector {
         if (sample.from >= 0) multipleItems = sample.to > sample.from
         if (sample.pager && sample.from >= 0 && sample.from == sample.to &&
             (sample.count <= 0 || sample.from < sample.count)) {
+            val previous = page ?: baseline
+            if (sample.youtube && previous?.container == sample.container &&
+                previous.window == sample.window && abs(previous.from - sample.from) == 1) indexedSteps++
             if (baseline == null) baseline = sample
             page = sample
         }
@@ -158,6 +180,7 @@ class ScrollDetector {
         // Nested views can report the same motion. Keep one source per burst.
         if (source == null && (delta != 0L || dx != 0L)) source = sample.container
         if (sample.container == source) {
+            if (sample.youtube && name == "RecyclerView") lastListDelta = delta
             if (offset != 0L) {
                 vertical += delta
                 if (abs(delta) > abs(dx)) travel += abs(delta)
@@ -167,16 +190,36 @@ class ScrollDetector {
         return true
     }
 
+    // A mirrored return to zero is a boundary even when another swipe starts
+    // before the idle timer. Consume the motion once, leaving duplicates ignored.
+    internal fun takeCompletedShort(height: Int): Measurement? {
+        if (!lastWasParent || parentOffset != 0) return null
+        if (wrapDistance < height / 3 && !crossedOrigin && abs(vertical) < height * 80L / 100) return null
+        return settle(height)
+    }
+
     fun settle(height: Int): Measurement? {
         val start = baseline
         val end = page
         val dy = vertical
         val dx = horizontal
         val stream = source
-        val incompleteShort = parentOffset != null && (wrapDistance < height / 3 || parentOffset != 0)
+        val mirrored = parentOffset != null
+        val steps = indexedSteps
         val listInMotion = multipleItems
-        val fullTravel = dx < abs(dy) && abs(dy) in (height * 85L / 100)..(height * 11L / 10)
-        val distance = if (sawPager || parentOffset != null) abs(dy) else travel
+        val pageRange = (height * 80L / 100)..(height * 115L / 100)
+        val fullTravel = abs(dy) in pageRange
+        val wrapped = wrapDistance >= height / 3 || crossedOrigin
+        val snapped = lastWasParent && parentOffset == 0
+        // If Android coalesces a list event, the wrap still gives the measured
+        // page span. Only use that fallback after a confirmed snap.
+        val recovered = snapped && wrapped && wrapSpan in pageRange && abs(dy) >= height / 3
+        val incompleteShort = mirrored && !((wrapped || snapped) && fullTravel || recovered)
+        val distance = when {
+            mirrored && recovered && !fullTravel -> wrapSpan
+            sawPager || mirrored -> abs(dy)
+            else -> travel
+        }
         clearMotion()
         if (height <= 0) return null
         if (end != null && start != null) {
@@ -187,14 +230,13 @@ class ScrollDetector {
             if (end.maxY > 0 && start.maxY > 0 && start.y >= 0 && end.y >= 0 &&
                 start.from != end.from && abs(end.y.toLong() - start.y) < height * 0.75) return null
             baseline = end
-            if (abs(start.from - end.from) != 1 || (dx != 0L && dx >= abs(dy)) || incompleteShort) return null
-            return Measurement(height.toLong(), start.from to end.from)
+            val pages = abs(start.from - end.from)
+            if (pages == 0 || (dx != 0L && dx >= abs(dy))) return null
+            if (pages > 1 && (!end.youtube || steps != pages)) return null
+            return Measurement(height.toLong() * pages, start.from to end.from)
         }
         if (incompleteShort || (start != null && stream == start.container)) return null
-        // A mirrored Shorts stream must return to its origin. Without an index,
-        // credit its measured pixel travel instead of assuming a screen height.
         if (listInMotion || distance <= dx || distance > height * 3L) return null
-        if (parentOffset != null && !fullTravel) return null
         return Measurement(distance, delta = dy.takeIf { it != 0L })
     }
 }

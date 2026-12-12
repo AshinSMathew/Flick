@@ -154,6 +154,74 @@ class ScrollDetectorTest {
         }
     }
 
+    @Test fun rapidShortsAreCountedAtEachSnapWithoutWaitingForIdle() {
+        val results = mutableListOf<Long>()
+        var time = 100L
+        for (direction in listOf(1, 1, -1)) {
+            val offsets = listOf(398, 809, -906, 0)
+            listOf(398, 411, 353, 906).forEachIndexed { index, delta ->
+                val list = scroll(time, direction * delta).copy(youtube = true)
+                val parent = list.copy(time = time + 1, container = "ViewGroup",
+                    y = direction * offsets[index], dy = direction * if (index == 2) -1715 else delta)
+                for (event in listOf(list, parent, parent.copy(container = "FrameLayout"))) {
+                    if (detector.route(event, true) == ScrollRoute.Swipe && detector.observe(event)) {
+                        detector.takeCompletedShort(2150)?.let { results.add(it.pixels) }
+                    }
+                }
+                time += 75
+            }
+        }
+        assertEquals(listOf(2068L, 2068L, 2068L), results)
+        assertNull(detector.settle(2150))
+    }
+
+    @Test fun missingListFrameUsesPageSpanOnlyAfterSnap() {
+        val list = scroll(100, 353).copy(youtube = true)
+        detector.observe(list)
+        detector.observe(list.copy(container = "FrameLayout", y = -906, dy = -1715))
+        assertNull(detector.takeCompletedShort(2150))
+        detector.observe(list.copy(time = 200, dy = 906))
+        detector.observe(list.copy(time = 201, container = "FrameLayout", y = 0, dy = 906))
+        assertEquals(2068L, detector.takeCompletedShort(2150)?.pixels)
+        assertNull(detector.settle(2150))
+    }
+
+    @Test fun missingFinalParentEventStillUsesFullListTravelAfterIdle() {
+        val list = scroll(100, 1100).copy(youtube = true)
+        detector.observe(list)
+        detector.observe(list.copy(container = "ViewGroup", y = -900, dy = -900))
+        detector.observe(list.copy(time = 200, dy = 900))
+        assertEquals(2000L, detector.settle(viewport)?.pixels)
+    }
+
+    @Test fun staleParentZeroCannotFinishANewerDrag() {
+        val first = scroll(100, 80).copy(youtube = true)
+        detector.observe(first)
+        detector.observe(first.copy(time = 101, container = "FrameLayout", y = 0))
+        assertNull(detector.takeCompletedShort(viewport))
+        detector.observe(first.copy(time = 190, dy = 1650))
+        assertNull(detector.takeCompletedShort(viewport))
+        detector.observe(first.copy(time = 250, dy = -1730))
+        assertNull(detector.settle(viewport))
+    }
+
+    @Test fun cancelledShortDoesNotCountAsACompletedSnap() {
+        val list = scroll(100, 900).copy(youtube = true)
+        detector.observe(list)
+        detector.observe(list.copy(container = "FrameLayout", y = 900))
+        detector.observe(list.copy(time = 200, dy = -900))
+        detector.observe(list.copy(time = 201, container = "FrameLayout", y = 0, dy = -900))
+        assertNull(detector.takeCompletedShort(viewport))
+        assertNull(detector.settle(viewport))
+    }
+
+    @Test fun indexedShortsCountIntermediatePagesButRejectUnobservedJumps() {
+        for (index in 0..3) detector.observe(page(100L + index, index).copy(youtube = true))
+        assertEquals(6000L, detector.settle(viewport)?.pixels)
+        detector.observe(page(400, 7).copy(youtube = true))
+        assertNull(detector.settle(viewport))
+    }
+
     @Test fun unfinishedShortDoesNotCountEvenAfterLongDrag() {
         val list = scroll(100, 1900).copy(youtube = true)
         detector.observe(list)

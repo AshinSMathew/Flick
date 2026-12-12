@@ -20,6 +20,14 @@ class TemporaryWindowTest {
         )) assertTrue(name, isTemporaryWindow(id, name, keyboard))
     }
 
+    @Test fun shadeAndQuickSettingsDoNotReplaceTheTrackedApp() {
+        for (name in listOf("NotificationShadeActivity", "NotificationPanelActivity",
+            "QuickSettingsActivity", "QuickPanelActivity", "NotificationShadeWindowView")) {
+            assertTrue(isTemporaryWindow("com.android.systemui", "com.android.systemui.shade.$name", keyboard))
+        }
+        assertFalse(isTemporaryWindow("com.android.settings", "QuickSettingsActivity", keyboard))
+    }
+
     @Test fun appSwitchesStillReplaceTheForegroundWindow() {
         for (id in listOf("com.instagram.android", "com.google.android.youtube",
             "com.android.settings", "com.android.systemui", keyboard)) {

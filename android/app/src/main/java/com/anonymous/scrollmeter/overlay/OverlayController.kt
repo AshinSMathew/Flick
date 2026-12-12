@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 class OverlayController(
     private val context: Context,
     private val wm: WindowManager,
+    private val detached: () -> Unit,
     private val moved: (Float, Float) -> Unit,
     private val pause: () -> Unit,
     private val hide: () -> Unit,
@@ -46,9 +47,11 @@ class OverlayController(
     private var savedX = Float.NaN
     private var savedY = Float.NaN
     private var dragging = false
-    val visible get() = root != null
+    // addView assigns a parent before the first frame has been attached.
+    val visible get() = root?.let { it.isAttachedToWindow || it.parent != null } == true
 
     fun render(settings: Settings, bounds: Rect, name: String, total: Long, subtotal: Long): Boolean {
+        if (root != null && !visible) remove()
         val created = root == null
         if (created) create()
         val view = root ?: return false
@@ -115,6 +118,13 @@ class OverlayController(
             isFocusable = false
         }
         root = view
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                // remove() clears root first, so an intentional hide stays hidden.
+                if (root === v) detached()
+            }
+        })
         handle = WidgetHandle(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(6), dp(12), dp(6))
