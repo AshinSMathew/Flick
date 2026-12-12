@@ -1,1 +1,1 @@
-Track scrolling distance on Instagram, YouTube, Facebook and Facebook Lite. Review daily and weekly totals, use the floating counter and set optional distance alerts. Statistics stay on your device.
+﻿Improved compatibility with GitHub redirects when checking for application updates.
