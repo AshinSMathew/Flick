@@ -43,8 +43,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     private var foreground: String? = null
     private var window = -1
     private var pane: String? = null
-    private var transient = false
-    private var recoverKeyboard = false
     private var awaitFirstWindow = true
     private var rejectedInContext = 0
     private var acceptedInContext = false
@@ -142,22 +140,15 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         if (id == packageName && className != MainActivity::class.java.name) return
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (className == "android.widget.Toast") return
-            windowEventTime = event.eventTime
-            awaitFirstWindow = false
             val keyboard = ComponentName.unflattenFromString(
                 Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
             )?.packageName
-            when {
-                id == keyboard || id == "com.android.systemui" || id == "android" ||
-                    className.endsWith("Dialog") -> {
-                    transient = true
-                    recoverKeyboard = id == keyboard
-                    resetSwipe()
-                    app.stats.flushSoon()
-                }
-                else -> changeWindow(id.takeIf { it in supportedPackages }, event.windowId, className)
-            }
+            // Temporary windows can disappear without a matching app window event.
+            // Preserve both the swipe in progress and its original event timestamp.
+            if (isTemporaryWindow(id, className, keyboard)) return
+            windowEventTime = event.eventTime
+            awaitFirstWindow = false
+            changeWindow(id.takeIf { it in supportedPackages }, event.windowId, className)
             render()
             return
         }
@@ -168,12 +159,12 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
         if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
-        if (awaitFirstWindow || (transient && recoverKeyboard && foreground == id && event.windowId == window)) {
+        if (awaitFirstWindow) {
             awaitFirstWindow = false
             changeWindow(id, event.windowId, null)
             render()
         }
-        if (transient || !canMeasure(settings.tracking, settings.paused, foreground, window, id, event.windowId)) return
+        if (!canMeasure(settings.tracking, settings.paused, foreground, window, id, event.windowId)) return
 
         val sample = ScrollSample(
             event.windowId, className, event.eventTime,
@@ -203,7 +194,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         settleJob?.cancel()
         settleJob = scope?.launch {
             delay(280)
-            if (!transient && eligibleScreen() && canMeasure(settings.tracking, settings.paused,
+            if (eligibleScreen() && canMeasure(settings.tracking, settings.paused,
                     foreground, window, id, sample.window)) {
                 recordMeasurement(id, settings, sample, detector.settle(display.frame.height()))
             }
@@ -242,7 +233,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     }
 
     private fun changeWindow(id: String?, windowId: Int, className: String?) {
-        if (foreground != id || window != windowId || pane != className || transient) {
+        if (foreground != id || window != windowId || pane != className) {
             resetSwipe()
             rejectedInContext = 0
             acceptedInContext = false
@@ -263,8 +254,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         foreground = id
         window = windowId
         pane = className
-        transient = false
-        recoverKeyboard = false
     }
 
     private fun eligibleScreen(): Boolean =
@@ -273,7 +262,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
 
     private fun render() {
         val settings = prefs
-        val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() && !transient }
+        val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() }
         val controller = widget ?: return
         if (id != null && settings != null && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
             failedOverlay = !controller.render(settings, display.frame, appName(id),
@@ -319,8 +308,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         window = -1
         windowEventTime = 0L
         pane = null
-        transient = false
-        recoverKeyboard = false
         failedOverlay = false
         app.stats.flushSoon()
         app.status.value = TrackingStatus()
