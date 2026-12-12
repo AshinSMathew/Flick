@@ -1,6 +1,7 @@
 package com.anonymous.scrollmeter.tracking
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -156,7 +157,11 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             render()
             return
         }
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
+        val shorts = isShortsPager(id, pane, className, event.maxScrollX)
+        val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
+        if (selected) {
+            if (!shorts || event.currentItemIndex < 0) return
+        } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
         if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
         if (awaitFirstWindow || (transient && recoverKeyboard && foreground == id && event.windowId == window)) {
@@ -171,8 +176,11 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             if (Build.VERSION.SDK_INT >= 28) event.scrollDeltaX else null,
             if (Build.VERSION.SDK_INT >= 28) event.scrollDeltaY else null,
             event.scrollX, event.scrollY, event.maxScrollY,
-            event.fromIndex, event.toIndex, event.itemCount,
-            isPager(id, className, event.maxScrollX, event.maxScrollY),
+            if (selected) event.currentItemIndex else event.fromIndex,
+            if (selected) event.currentItemIndex else event.toIndex, event.itemCount,
+            shorts || isPager(id, className, event.maxScrollX, event.maxScrollY),
+            shorts,
+            youtube = id == "com.google.android.youtube",
         )
         val viewport = display.frame.height()
         val calibration = settings.calibration.takeUnless { display.landscape }
@@ -206,6 +214,16 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             app.stats.flushSoon()
             failedOverlay = false
             if (id != null) app.status.value = app.status.value.copy(limited = false)
+        }
+        // Keep the broader event stream only for YouTube or initial discovery.
+        if (foreground != id || awaitFirstWindow || id == null) {
+            val info = serviceInfo
+            val flag = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            val flags = if (id == "com.google.android.youtube") info.flags or flag else info.flags and flag.inv()
+            if (flags != info.flags) {
+                info.flags = flags
+                serviceInfo = info
+            }
         }
         foreground = id
         window = windowId

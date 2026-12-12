@@ -14,6 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -189,8 +191,10 @@ private fun Home(
             Body("Choose an app in Settings to start measuring.")
             TextButton(onClick = openSettings) { Text("Choose apps") }
         }
-        selected.forEach { app ->
-            DistanceRow(app.name, live.filter { it.packageId in app.packages }.sumOf { it.total }, total)
+        selected.map { app ->
+            app.name to live.filter { it.packageId in app.packages }.sumOf { it.total }
+        }.sortedByDescending { it.second }.forEach { (name, distance) ->
+            DistanceRow(name, distance, total)
         }
     }
     Panel {
@@ -470,7 +474,22 @@ private fun Detail(label: String, value: String) {
 
 @Composable
 private fun DistanceRow(label: String, value: Long, total: Long) {
-    Detail(label, formatDistance(value))
+    val pm = LocalContext.current.packageManager
+    val icon = remember(pm, label) {
+        val id = supportedApps.firstOrNull { it.name == label }?.installed(pm)?.firstOrNull()
+        try {
+            id?.let { pm.getApplicationIcon(it).toBitmap(96, 96).asImageBitmap() }
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Image(icon, contentDescription = null, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Detail(label, formatDistance(value))
+    }
     LinearProgressIndicator(progress = { if (total == 0L) 0f else value.toFloat() / total },
         modifier = Modifier.fillMaxWidth().height(4.dp))
 }

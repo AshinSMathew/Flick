@@ -86,6 +86,37 @@ class ScrollDetectorTest {
         assertEquals(Measurement(25, delta = 25), detector.accept(scroll(120, y = 225, max = 8_000), viewport))
     }
 
+    @Test fun shortsMirroredParentDeltasDoNotInflateListTravel() {
+        var time = 100L
+        fun frame(delta: Int, mirrored: Int = delta): Long {
+            val list = scroll(time, delta, 0, 0).copy(youtube = true)
+            val pixels = detector.accept(list, viewport)?.pixels ?: 0L
+            for (parent in listOf("android.view.ViewGroup", "android.widget.FrameLayout")) {
+                assertNull(detector.accept(list.copy(container = parent, dy = mirrored, time = time + 10), viewport))
+            }
+            time += 120
+            return pixels
+        }
+        assertEquals(2068L, frame(398) + frame(411) + frame(353, -1715) + frame(906))
+        assertEquals(2068L, frame(-398) + frame(-411) + frame(-353, 1715) + frame(-906))
+        detector.reset()
+        val standalone = scroll(time, 50).copy(container = "FrameLayout", youtube = true)
+        assertEquals(50L, detector.accept(standalone, viewport)?.pixels)
+    }
+
+    @Test fun shortsAcceptChangingCountsAndIgnoreRepeatedSelections() {
+        val id = "com.google.android.youtube"
+        assertTrue(isShortsPager(id, "youtube.ReelWatchActivity", "ViewPager", -1))
+        assertFalse(isShortsPager(id, "HomeActivity", "ViewPager", -1))
+        assertFalse(isShortsPager(id, "ReelWatchActivity", "ViewPager", 500))
+        fun short(time: Long, index: Int, count: Int) =
+            page(time, index).copy(shorts = true, count = count)
+        assertNull(detector.accept(short(100, 0, -1), viewport))
+        assertEquals(Measurement(2000, 0 to 1), detector.accept(short(200, 1, 3), viewport))
+        assertNull(detector.accept(short(210, 1, 6), viewport))
+        assertEquals(Measurement(2000, 1 to 0), detector.accept(short(300, 0, 8), viewport))
+    }
+
     @Test fun pagerDetectionRequiresKnownVerticalEvidence() {
         assertTrue(isPager("com.instagram.android", "ClipsViewPager", -1, 0))
         assertTrue(isPager("com.google.android.youtube", "ShortsViewPager", -1, -1))

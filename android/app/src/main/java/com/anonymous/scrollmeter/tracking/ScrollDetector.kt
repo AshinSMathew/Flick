@@ -16,6 +16,8 @@ data class ScrollSample(
     val to: Int,
     val count: Int,
     val pager: Boolean = false,
+    val shorts: Boolean = false,
+    val youtube: Boolean = false,
 )
 
 data class Measurement(val pixels: Long, val page: Pair<Int, Int>? = null, val delta: Long? = null)
@@ -34,18 +36,31 @@ class ScrollDetector {
     private var settledPage: ScrollSample? = null
     private val recent = LinkedHashSet<ScrollSample>()
     private var lastTime = 0L
+    private var youtubeListTime: Long? = null
 
     fun reset() {
         previous = null
         settledPage = null
         recent.clear()
         lastTime = 0L
+        youtubeListTime = null
     }
 
     fun accept(sample: ScrollSample, viewport: Int): Measurement? {
         if (viewport <= 0 || sample.time <= 0 || sample.time < lastTime || !recent.add(sample)) return null
         lastTime = sample.time
         if (recent.size > 32) recent.remove(recent.first())
+        // Shorts mirrors each list delta on two parents. Their positions wrap at
+        // the page boundary, so even the sign can differ from the real motion.
+        if (sample.youtube && sample.maxY <= 0 && sample.count < 0) {
+            when (sample.container.substringAfterLast('.')) {
+                "RecyclerView" -> youtubeListTime = sample.time
+                "FrameLayout", "ViewGroup" -> {
+                    val last = youtubeListTime
+                    if (last != null && sample.time - last in 0L..250L) return null
+                }
+            }
+        }
         val prior = previous?.takeIf {
             it.window == sample.window && it.container == sample.container &&
                 sample.container.isNotBlank() && it.pager == sample.pager
@@ -67,11 +82,12 @@ class ScrollDetector {
             return null
         }
 
-        val singlePage = sample.count > 1 && sample.from in 0 until sample.count && sample.from == sample.to
+        val singlePage = sample.from == sample.to && sample.from >= 0 &&
+            (sample.from < sample.count || (sample.shorts && sample.count <= 0))
         if (sample.pager) {
             if (singlePage) {
                 val old = settledPage
-                if (old == null || old.count != sample.count) {
+                if (old == null || (old.count != sample.count && !sample.shorts)) {
                     settledPage = sample
                     return null
                 }
@@ -81,7 +97,7 @@ class ScrollDetector {
                 // The display viewport is an estimate, so tolerate an inset content area.
                 if (validOffset(old) && validOffset(sample)) {
                     val travelPerPage = (sample.y.toLong() - old.y) / pageChange
-                    if (old.maxY != sample.maxY || travelPerPage !in (viewport * 3L / 4)..(viewport * 5L / 4)) {
+                    if ((!sample.shorts && old.maxY != sample.maxY) || travelPerPage !in (viewport * 3L / 4)..(viewport * 5L / 4)) {
                         return null
                     }
                 }
