@@ -61,6 +61,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
     var overall by rememberSaveable { mutableStateOf(config.dailyLimitMetres.toString()) }
     var instagram by rememberSaveable { mutableStateOf(config.instagramLimitMetres?.toString().orEmpty()) }
     var youtube by rememberSaveable { mutableStateOf(config.youtubeLimitMetres?.toString().orEmpty()) }
+    var facebook by rememberSaveable { mutableStateOf(config.facebookLimitMetres?.toString().orEmpty()) }
     var alerts by rememberSaveable { mutableStateOf(config.limitAlerts) }
     var denied by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -71,7 +72,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
         }
     }
     val valid = overall.toIntOrNull() in limitRange &&
-        listOf(instagram, youtube).all { it.isEmpty() || it.toIntOrNull() in limitRange }
+        listOf(instagram, youtube, facebook).all { it.isEmpty() || it.toIntOrNull() in limitRange }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Daily distance limits") },
@@ -81,6 +82,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
                 LimitInput("Overall", overall, required = true) { overall = it }
                 LimitInput("Instagram", instagram) { instagram = it }
                 LimitInput("YouTube", youtube) { youtube = it }
+                LimitInput("Facebook", facebook) { facebook = it }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Limit alerts", Modifier.weight(1f))
                     Switch(alerts, { alerts = it }, Modifier.semantics { contentDescription = "Limit alerts" })
@@ -91,7 +93,8 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                prefs.saveLimits(overall.toInt(), instagram.toIntOrNull(), youtube.toIntOrNull(), alerts)
+                prefs.saveLimits(overall.toInt(), instagram.toIntOrNull(), youtube.toIntOrNull(),
+                    facebook.toIntOrNull(), alerts)
                 if (alerts && !config.limitAlerts && !denied && Build.VERSION.SDK_INT >= 33 &&
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)

@@ -1,6 +1,7 @@
 package com.anonymous.scrollmeter.data
 
 import com.anonymous.scrollmeter.tracking.INSTAGRAM
+import com.anonymous.scrollmeter.tracking.FACEBOOK
 import com.anonymous.scrollmeter.tracking.YOUTUBE
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +15,16 @@ class DistanceLimitsTest {
     private fun row(id: String, metres: Int, extra: Long = 0L, date: LocalDate = day): DailyScrollStats {
         val amount = metres * MICROMETRES_PER_METRE + extra
         return DailyScrollStats(date.toString(), id, amount, amount, 0, 0)
+    }
+
+    @Test fun facebookHasAnIndependentOptionalLimitAndContributesToOverall() {
+        val config = enabled.copy(apps = enabled.apps + FACEBOOK, facebookLimitMetres = 10)
+        val rows = listOf(row(FACEBOOK, 10, 1), row(INSTAGRAM, 60), row(YOUTUBE, 30))
+        val alerts = exceededLimits(day, config, rows)
+        assertEquals(listOf("Overall", "Facebook"), alerts.map { it.scope.label })
+        assertEquals(2, alerts.distinctBy { it.receipt }.size)
+        assertTrue(exceededLimits(day, config.copy(apps = enabled.apps), rows.take(1)).isEmpty())
+        assertTrue(exceededLimits(day, config.copy(facebookLimitMetres = null), rows.take(1)).isEmpty())
     }
 
     @Test fun equalityDoesNotExceedTheLimit() {

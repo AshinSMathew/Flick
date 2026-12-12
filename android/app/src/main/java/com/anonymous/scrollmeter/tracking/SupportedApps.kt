@@ -15,17 +15,20 @@ data class SupportedApp(val name: String, val packages: Set<String>) {
 
 const val INSTAGRAM = "com.instagram.android"
 const val YOUTUBE = "com.google.android.youtube"
+const val FACEBOOK = "com.facebook.katana"
 
 val supportedApps = listOf(
     SupportedApp("Instagram", setOf(INSTAGRAM)),
     SupportedApp("YouTube", setOf(YOUTUBE)),
+    SupportedApp("Facebook", setOf(FACEBOOK)),
 )
 val supportedPackages = supportedApps.flatMap { it.packages }.toSet()
 fun appName(id: String) = supportedApps.firstOrNull { id in it.packages }?.name ?: id
 
 private val genericPagers = setOf("ViewPager", "ViewPager2")
 private val verticalPagers = setOf("VerticalViewPager", "VerticalPager")
-private val instagramPagers = setOf("ClipsViewPager", "ReelsViewPager", "ReelsPager")
+private val reelsPagers = setOf("ClipsViewPager", "ReelsViewPager", "ReelsPager")
+private val facebookPagers = reelsPagers + setOf("ReelViewPager", "ReelPlayerViewPager")
 private val youtubePagers = setOf("ShortsViewPager", "ShortsPager", "ReelViewPager", "ReelPlayerViewPager")
 private val shortsScreens = setOf("ReelWatchActivity", "ShortsActivity")
 
@@ -42,8 +45,9 @@ fun isPager(packageId: String, className: String, maxX: Int, maxY: Int): Boolean
     if (name in verticalPagers) return true
     if (name in genericPagers) return maxY > 0
     return when (packageId) {
-        "com.instagram.android" -> name in instagramPagers
-        "com.google.android.youtube" -> name in youtubePagers
+        INSTAGRAM -> name in reelsPagers
+        FACEBOOK -> name in facebookPagers
+        YOUTUBE -> name in youtubePagers
         else -> false
     }
 }

@@ -230,13 +230,17 @@ class ScrollDetectorTest {
     }
 
     @Test fun supportedPackagesAndShortsContextsAreExplicit() {
-        assertEquals(listOf("Instagram", "YouTube"), supportedApps.map { it.name })
-        assertEquals(setOf("com.instagram.android", "com.google.android.youtube"), supportedPackages)
+        assertEquals(listOf("Instagram", "YouTube", "Facebook"), supportedApps.map { it.name })
+        assertEquals(setOf("com.instagram.android", "com.google.android.youtube", "com.facebook.katana"), supportedPackages)
         assertTrue(isShortsPager("com.google.android.youtube", "ReelWatchActivity", "ViewPager", -1))
         assertFalse(isShortsPager("com.google.android.youtube", "HomeActivity", "ViewPager", -1))
     }
 
     @Test fun pagerDetectionRequiresKnownVerticalEvidence() {
+        assertTrue(isPager(FACEBOOK, "com.facebook.ReelsViewPager", -1, 0))
+        assertTrue(isPager(FACEBOOK, "ViewPager2", 0, 1800))
+        assertFalse(isPager(FACEBOOK, "ReelsViewPager", 1200, 0))
+        assertFalse(isPager(FACEBOOK, "RecyclerView", 0, 6000))
         assertTrue(isPager("com.instagram.android", "ClipsViewPager", -1, 0))
         assertTrue(isPager("com.google.android.youtube", "ShortsViewPager", -1, -1))
         assertFalse(isPager("com.instagram.android", "ViewPager", 6000, 0))

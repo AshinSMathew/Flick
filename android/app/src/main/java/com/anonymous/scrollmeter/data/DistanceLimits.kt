@@ -1,6 +1,7 @@
 package com.anonymous.scrollmeter.data
 
 import com.anonymous.scrollmeter.tracking.INSTAGRAM
+import com.anonymous.scrollmeter.tracking.FACEBOOK
 import com.anonymous.scrollmeter.tracking.YOUTUBE
 import com.anonymous.scrollmeter.tracking.appName
 import java.time.LocalDate
@@ -9,7 +10,7 @@ const val MICROMETRES_PER_METRE = 1_000_000L
 val limitRange = 1..10_000
 
 enum class LimitScope(val packageId: String?, val notificationId: Int) {
-    Overall(null, 701), Instagram(INSTAGRAM, 702), YouTube(YOUTUBE, 703);
+    Overall(null, 701), Instagram(INSTAGRAM, 702), YouTube(YOUTUBE, 703), Facebook(FACEBOOK, 704);
 
     val label get() = packageId?.let(::appName) ?: "Overall"
 
@@ -17,6 +18,7 @@ enum class LimitScope(val packageId: String?, val notificationId: Int) {
         Overall -> settings.dailyLimitMetres
         Instagram -> settings.instagramLimitMetres
         YouTube -> settings.youtubeLimitMetres
+        Facebook -> settings.facebookLimitMetres
     }
 
     fun distance(rows: List<DailyScrollStats>): Long =

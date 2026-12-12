@@ -38,6 +38,7 @@ data class Settings(
     val dailyLimitMetres: Int = 100,
     val instagramLimitMetres: Int? = null,
     val youtubeLimitMetres: Int? = null,
+    val facebookLimitMetres: Int? = null,
     val limitAlerts: Boolean = false,
     val sentAlerts: Set<String> = emptySet(),
 )
@@ -57,6 +58,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val limit = intPreferencesKey("daily_limit_metres")
     private val instagramLimit = intPreferencesKey("instagram_limit_metres")
     private val youtubeLimit = intPreferencesKey("youtube_limit_metres")
+    private val facebookLimit = intPreferencesKey("facebook_limit_metres")
     private val alerts = booleanPreferencesKey("limit_alerts")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
     private val paused = booleanPreferencesKey("paused")
@@ -81,6 +83,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
                     instagramLimitMetres = values[instagramLimit],
                     youtubeLimitMetres = values[youtubeLimit],
+                    facebookLimitMetres = values[facebookLimit],
                     limitAlerts = values[alerts] ?: false,
                     sentAlerts = values[receipts].orEmpty(),
                 )
@@ -106,10 +109,11 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun saveLimits(overall: Int, instagram: Int?, youtube: Int?, notify: Boolean) = edit {
+    fun saveLimits(overall: Int, instagram: Int?, youtube: Int?, facebook: Int?, notify: Boolean) = edit {
         it[limit] = overall.coerceIn(limitRange)
         if (instagram == null) it.remove(instagramLimit) else it[instagramLimit] = instagram.coerceIn(limitRange)
         if (youtube == null) it.remove(youtubeLimit) else it[youtubeLimit] = youtube.coerceIn(limitRange)
+        if (facebook == null) it.remove(facebookLimit) else it[facebookLimit] = facebook.coerceIn(limitRange)
         it[alerts] = notify
     }
 

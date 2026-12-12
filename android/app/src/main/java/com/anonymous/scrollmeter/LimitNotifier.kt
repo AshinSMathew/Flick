@@ -39,7 +39,7 @@ internal class LimitNotifier(private val app: ScrollMeterApp) {
         manager.createNotificationChannel(NotificationChannel(
             LIMIT_CHANNEL, "Daily distance limits", NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Overall, Instagram and YouTube scrolling limits"
+            description = "Overall and per-app scrolling limits"
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         })
         // Observe the same local totals as the dashboard, even when the activity is closed.
