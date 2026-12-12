@@ -25,43 +25,18 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.anonymous.scrollmeter.LIMIT_CHANNEL
 import com.anonymous.scrollmeter.ScrollMeterApp
 import com.anonymous.scrollmeter.data.*
-import com.anonymous.scrollmeter.formatDistance
 import com.anonymous.scrollmeter.limitNotificationsAllowed
 
 @Composable
-internal fun LimitPanel(config: Settings, prefs: Preferences, live: List<DailyScrollStats>) {
-    var editing by rememberSaveable { mutableStateOf(false) }
-    Panel {
-        Section("Daily distance limits")
-        LimitScope.entries.forEach { scope ->
-            val limit = scope.metres(config)
-            val distance = scope.distance(live)
-            Detail(scope.label, if (limit == null) "Off" else "${formatDistance(distance)} / $limit m")
-            if (limit != null) {
-                val maximum = limit * MICROMETRES_PER_METRE
-                LinearProgressIndicator(
-                    progress = { (distance.toFloat() / maximum).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    color = if (distance > maximum) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                )
-                if (distance > maximum) Body("Limit exceeded")
-            }
-        }
-        Body(if (config.limitAlerts) "Daily alerts on" else "Daily alerts off")
-        if (config.limitAlerts) NotificationAccess()
-        OutlinedButton(onClick = { editing = true }) { Text("Edit limits and alerts") }
-    }
-    if (editing) LimitDialog(config, prefs) { editing = false }
-}
-
-@Composable
-internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Unit) {
+internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<String>, dismiss: () -> Unit) {
     val context = LocalContext.current
     var overall by rememberSaveable { mutableStateOf(config.dailyLimitMetres.toString()) }
-    var instagram by rememberSaveable { mutableStateOf(config.instagramLimitMetres?.toString().orEmpty()) }
-    var youtube by rememberSaveable { mutableStateOf(config.youtubeLimitMetres?.toString().orEmpty()) }
-    var facebook by rememberSaveable { mutableStateOf(config.facebookLimitMetres?.toString().orEmpty()) }
+    val limits = LimitScope.entries.filter { it.packageId != null && it.packageId in installed }
+        .associateWith { scope ->
+            key(scope) {
+                rememberSaveable { mutableStateOf(scope.metres(config)?.toString().orEmpty()) }
+            }
+        }
     var alerts by rememberSaveable { mutableStateOf(config.limitAlerts) }
     var denied by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -72,7 +47,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
         }
     }
     val valid = overall.toIntOrNull() in limitRange &&
-        listOf(instagram, youtube, facebook).all { it.isEmpty() || it.toIntOrNull() in limitRange }
+        limits.values.all { it.value.isEmpty() || it.value.toIntOrNull() in limitRange }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Daily distance limits") },
@@ -80,9 +55,9 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Body("Enter 1 to 10,000 metres. Leave an app blank to turn off its limit.")
                 LimitInput("Overall", overall, required = true) { overall = it }
-                LimitInput("Instagram", instagram) { instagram = it }
-                LimitInput("YouTube", youtube) { youtube = it }
-                LimitInput("Facebook", facebook) { facebook = it }
+                limits.forEach { (scope, field) ->
+                    LimitInput(scope.label, field.value) { field.value = it }
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Limit alerts", Modifier.weight(1f))
                     Switch(alerts, { alerts = it }, Modifier.semantics { contentDescription = "Limit alerts" })
@@ -93,8 +68,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, dismiss: () -> Un
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                prefs.saveLimits(overall.toInt(), instagram.toIntOrNull(), youtube.toIntOrNull(),
-                    facebook.toIntOrNull(), alerts)
+                prefs.saveLimits(overall.toInt(), limits.mapValues { it.value.value.toIntOrNull() }, alerts)
                 if (alerts && !config.limitAlerts && !denied && Build.VERSION.SDK_INT >= 33 &&
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)

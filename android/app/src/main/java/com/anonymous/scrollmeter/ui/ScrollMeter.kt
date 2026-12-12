@@ -55,7 +55,13 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
     val today by app.today.collectAsStateWithLifecycle()
     val rows by app.stats.rows.collectAsStateWithLifecycle()
     val live by app.stats.todayRows.collectAsStateWithLifecycle()
-    val config = settings
+    fun installedPackages() = supportedApps.flatMap { it.installed(app.packageManager) }.toSet()
+    var installed by remember { mutableStateOf(installedPackages()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(app) {
+        installed = installedPackages()
+        onPauseOrDispose { }
+    }
+    val config = settings?.let { it.copy(apps = it.apps.intersect(installed)) }
     val dark = when (config?.theme) {
         ThemeChoice.Dark -> true
         ThemeChoice.Light -> false
@@ -103,15 +109,15 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                 if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
                 when {
                     config == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
-                    !config.onboarding -> Onboarding(enabled, connected.connected, openAccessibility, app.preferences)
+                    !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
                     else -> key(tab) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             if (tab != 0) Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                             when (tab) {
-                                0 -> Home(today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
+                                0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
                                 1 -> History(today, rows, live)
-                                2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, live, openAccessibility) {
+                                2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility) {
                                     app.clearStatistics()
                                 }
                             }

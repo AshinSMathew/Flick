@@ -4,7 +4,7 @@
 
 <h1 align="center">Scroll Meter</h1>
 
-Scroll Meter measures scrolling distance in Instagram, YouTube and Facebook. View daily and app-specific totals, set distance limits, and keep a floating counter visible while you use a supported app. Statistics and settings are stored on your device.
+Scroll Meter measures scrolling distance in Instagram, YouTube, Facebook and Facebook Lite. View daily and app-specific totals, set distance limits, and keep a floating counter visible while you use a supported app. Statistics and settings are stored on your device.
 
 ## Download
 
@@ -17,7 +17,8 @@ Open **Settings → Software update** to check manually or disable automatic che
 1. Download the APK on your phone.
 2. Open it and allow your browser or file manager to install unknown apps if Android asks.
 3. Open Scroll Meter and follow setup to enable its Accessibility Service.
-4. Select the apps you want to track. Enable notifications if you want alerts when a distance limit is exceeded.
+4. Select the installed apps you want to track. Facebook and Facebook Lite can be selected independently.
+5. Tap the distance ring on Home to set daily limits and enable alerts.
 
 Accessibility access is required to receive scrolling events. Scroll Meter uses app identifiers and numerical scroll data to calculate distance. It does not read window contents. Measurement coverage depends on the events provided by each app.
 

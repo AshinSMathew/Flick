@@ -16,11 +16,13 @@ data class SupportedApp(val name: String, val packages: Set<String>) {
 const val INSTAGRAM = "com.instagram.android"
 const val YOUTUBE = "com.google.android.youtube"
 const val FACEBOOK = "com.facebook.katana"
+const val FACEBOOK_LITE = "com.facebook.lite"
 
 val supportedApps = listOf(
     SupportedApp("Instagram", setOf(INSTAGRAM)),
     SupportedApp("YouTube", setOf(YOUTUBE)),
     SupportedApp("Facebook", setOf(FACEBOOK)),
+    SupportedApp("Facebook Lite", setOf(FACEBOOK_LITE)),
 )
 val supportedPackages = supportedApps.flatMap { it.packages }.toSet()
 fun appName(id: String) = supportedApps.firstOrNull { id in it.packages }?.name ?: id
@@ -46,7 +48,7 @@ fun isPager(packageId: String, className: String, maxX: Int, maxY: Int): Boolean
     if (name in genericPagers) return maxY > 0
     return when (packageId) {
         INSTAGRAM -> name in reelsPagers
-        FACEBOOK -> name in facebookPagers
+        FACEBOOK, FACEBOOK_LITE -> name in facebookPagers
         YOUTUBE -> name in youtubePagers
         else -> false
     }

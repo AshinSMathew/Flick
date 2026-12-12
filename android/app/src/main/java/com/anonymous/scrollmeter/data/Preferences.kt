@@ -39,6 +39,7 @@ data class Settings(
     val instagramLimitMetres: Int? = null,
     val youtubeLimitMetres: Int? = null,
     val facebookLimitMetres: Int? = null,
+    val facebookLiteLimitMetres: Int? = null,
     val limitAlerts: Boolean = false,
     val sentAlerts: Set<String> = emptySet(),
 )
@@ -59,6 +60,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val instagramLimit = intPreferencesKey("instagram_limit_metres")
     private val youtubeLimit = intPreferencesKey("youtube_limit_metres")
     private val facebookLimit = intPreferencesKey("facebook_limit_metres")
+    private val facebookLiteLimit = intPreferencesKey("facebook_lite_limit_metres")
     private val alerts = booleanPreferencesKey("limit_alerts")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
     private val paused = booleanPreferencesKey("paused")
@@ -84,6 +86,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     instagramLimitMetres = values[instagramLimit],
                     youtubeLimitMetres = values[youtubeLimit],
                     facebookLimitMetres = values[facebookLimit],
+                    facebookLiteLimitMetres = values[facebookLiteLimit],
                     limitAlerts = values[alerts] ?: false,
                     sentAlerts = values[receipts].orEmpty(),
                 )
@@ -109,11 +112,18 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun saveLimits(overall: Int, instagram: Int?, youtube: Int?, facebook: Int?, notify: Boolean) = edit {
+    fun saveLimits(overall: Int, limits: Map<LimitScope, Int?>, notify: Boolean) = edit {
         it[limit] = overall.coerceIn(limitRange)
-        if (instagram == null) it.remove(instagramLimit) else it[instagramLimit] = instagram.coerceIn(limitRange)
-        if (youtube == null) it.remove(youtubeLimit) else it[youtubeLimit] = youtube.coerceIn(limitRange)
-        if (facebook == null) it.remove(facebookLimit) else it[facebookLimit] = facebook.coerceIn(limitRange)
+        for ((scope, metres) in limits) {
+            val key = when (scope) {
+                LimitScope.Instagram -> instagramLimit
+                LimitScope.YouTube -> youtubeLimit
+                LimitScope.Facebook -> facebookLimit
+                LimitScope.FacebookLite -> facebookLiteLimit
+                LimitScope.Overall -> continue
+            }
+            if (metres == null) it.remove(key) else it[key] = metres.coerceIn(limitRange)
+        }
         it[alerts] = notify
     }
 

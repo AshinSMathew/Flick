@@ -2,6 +2,7 @@ package com.anonymous.scrollmeter.data
 
 import com.anonymous.scrollmeter.tracking.INSTAGRAM
 import com.anonymous.scrollmeter.tracking.FACEBOOK
+import com.anonymous.scrollmeter.tracking.FACEBOOK_LITE
 import com.anonymous.scrollmeter.tracking.YOUTUBE
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +26,17 @@ class DistanceLimitsTest {
         assertEquals(2, alerts.distinctBy { it.receipt }.size)
         assertTrue(exceededLimits(day, config.copy(apps = enabled.apps), rows.take(1)).isEmpty())
         assertTrue(exceededLimits(day, config.copy(facebookLimitMetres = null), rows.take(1)).isEmpty())
+    }
+
+    @Test fun facebookAndLiteKeepSeparateTotalsAndAlerts() {
+        val config = enabled.copy(apps = setOf(FACEBOOK, FACEBOOK_LITE),
+            facebookLimitMetres = 10, facebookLiteLimitMetres = 10)
+        val rows = listOf(row(FACEBOOK, 11), row(FACEBOOK_LITE, 12))
+        val alerts = exceededLimits(day, config, rows)
+        assertEquals(listOf("Facebook", "Facebook Lite"), alerts.map { it.scope.label })
+        assertEquals(2, alerts.distinctBy { it.receipt }.size)
+        assertEquals(12 * MICROMETRES_PER_METRE, LimitScope.FacebookLite.distance(rows))
+        assertEquals(23 * MICROMETRES_PER_METRE, LimitScope.Overall.distance(rows))
     }
 
     @Test fun equalityDoesNotExceedTheLimit() {

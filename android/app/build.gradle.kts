@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 3
-        versionName = "2.1"
+        versionName = "1.0"
         val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
             .getOrElse("https://raw.githubusercontent.com/AshinSMathew/ScrollMeter/main/update.json")
         val uri = URI(endpoint)

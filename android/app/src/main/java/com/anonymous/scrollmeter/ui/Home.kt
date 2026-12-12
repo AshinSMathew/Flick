@@ -38,7 +38,7 @@ import java.util.Locale
 
 @Composable
 internal fun Home(
-    today: LocalDate, rows: List<DailyScrollStats>, live: List<DailyScrollStats>, prefs: Settings,
+    installed: Set<String>, today: LocalDate, rows: List<DailyScrollStats>, live: List<DailyScrollStats>, prefs: Settings,
     enabled: Boolean, status: TrackingStatus, preferences: Preferences, openSettings: () -> Unit,
 ) {
     val data = remember(today, rows, live, prefs.dailyLimitMetres) {
@@ -46,7 +46,7 @@ internal fun Home(
     }
     var editing by rememberSaveable { mutableStateOf(false) }
     val apps = supportedApps.filter { app ->
-        app.packages.any { it in prefs.apps } || app.name in data.byApp
+        app.packages.any { it in installed } && (app.packages.any { it in prefs.apps } || app.name in data.byApp)
     }.map { it.name }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -112,7 +112,7 @@ internal fun Home(
             Column(verticalArrangement = gap) { meter(); chart(); ranking(); Milestones(data) { editing = true } }
         }
     }
-    if (editing) LimitDialog(prefs, preferences) { editing = false }
+    if (editing) LimitDialog(prefs, preferences, installed) { editing = false }
 }
 
 @Composable

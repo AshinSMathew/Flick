@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -24,7 +23,6 @@ import com.anonymous.scrollmeter.R
 import com.anonymous.scrollmeter.TrackingStatus
 import com.anonymous.scrollmeter.data.Preferences
 import com.anonymous.scrollmeter.data.Settings
-import com.anonymous.scrollmeter.data.DailyScrollStats
 import com.anonymous.scrollmeter.data.ThemeChoice
 import com.anonymous.scrollmeter.formatDistance
 import com.anonymous.scrollmeter.tracking.appName
@@ -35,11 +33,9 @@ import java.text.ParsePosition
 private const val disclosure = "Scroll Meter observes supported scrolling events and uses app identifiers and numerical scrolling metadata. It does not collect passwords, messages, captions, or other personal content. Statistics stay on this device. You can turn tracking off at any time. Scroll Meter is an activity tracker."
 
 @Composable
-internal fun Onboarding(enabled: Boolean, connected: Boolean, open: () -> Unit, prefs: Preferences) {
+internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boolean, open: () -> Unit, prefs: Preferences) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var selectedPackages by rememberSaveable { mutableStateOf<List<String>>(arrayListOf()) }
-    val context = LocalContext.current
-    val installed = supportedApps.flatMap { it.installed(context.packageManager) }.toSet()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
         Image(painterResource(R.mipmap.ic_launcher_round), "Scroll Meter", Modifier.size(64.dp))
@@ -64,7 +60,7 @@ internal fun Onboarding(enabled: Boolean, connected: Boolean, open: () -> Unit, 
             else -> {
                 Text("Choose apps to track", style = MaterialTheme.typography.headlineMedium)
                 Body("Select the installed apps you want Scroll Meter to measure.")
-                AppSelection(selectedPackages.toSet()) { packages, value ->
+                AppSelection(installed, selectedPackages.toSet()) { packages, value ->
                     val chosen = selectedPackages.toSet()
                     selectedPackages = ArrayList(if (value) chosen + packages else chosen - packages)
                 }
@@ -79,7 +75,7 @@ internal fun Onboarding(enabled: Boolean, connected: Boolean, open: () -> Unit, 
 internal fun SettingsScreen(
     updates: com.anonymous.scrollmeter.updates.Updates,
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
-    live: List<DailyScrollStats>, accessibility: () -> Unit, clear: () -> Unit,
+    installed: Set<String>, accessibility: () -> Unit, clear: () -> Unit,
 ) {
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showCalibration by rememberSaveable { mutableStateOf(false) }
@@ -105,9 +101,8 @@ internal fun SettingsScreen(
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
-        AppSelection(config.apps) { packages, value -> prefs.select(packages, value) }
+        AppSelection(installed, config.apps) { packages, value -> prefs.select(packages, value) }
     }
-    LimitPanel(config, prefs, live)
     Panel {
         Section("Measurement")
         Body("Feeds use Android’s reported scroll movement. Confirmed page changes use an estimate of the usable screen height. Scroll Meter measures content travel.")
@@ -183,16 +178,14 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun AppSelection(selected: Set<String>, change: (Set<String>, Boolean) -> Unit) {
-    val context = LocalContext.current
+private fun AppSelection(available: Set<String>, selected: Set<String>, change: (Set<String>, Boolean) -> Unit) {
+    if (available.isEmpty()) Body("No supported apps installed.")
     supportedApps.forEach { app ->
-        val installed = app.installed(context.packageManager)
+        val installed = app.packages.intersect(available)
+        if (installed.isEmpty()) return@forEach
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(app.name)
-                if (installed.isEmpty()) Body("Not installed")
-            }
-            Switch(installed.any { it in selected }, enabled = installed.isNotEmpty(),
+            Text(app.name, Modifier.weight(1f))
+            Switch(installed.any { it in selected },
                 onCheckedChange = { change(if (it) installed else app.packages, it) },
                 modifier = Modifier.semantics { contentDescription = "Track ${app.name}" })
         }
