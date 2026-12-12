@@ -79,4 +79,4 @@ Android requires the same signing key for an in-place update. Switching between 
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
-See the [release guide](RELEASING.md) for signing and publishing APKs.
+To prepare a signed APK and its update metadata, run [prepare-release.ps1](prepare-release.ps1) from the repository root with your private release keystore.

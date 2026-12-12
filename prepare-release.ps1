@@ -12,7 +12,7 @@ $Notes = $Notes.Trim()
 if (!$Notes -or $Notes.Length -gt 4000) {
     throw "Enter 1 to 4000 characters in release-notes.txt or -Notes. Received $($Notes.Length)."
 }
-if (!(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Create the private keystore first. See RELEASING.md." }
+if (!(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Release keystore missing at $Keystore. Use -Keystore to specify your signing key file." }
 $Keystore = (Resolve-Path -LiteralPath $Keystore).Path
 if ($Keystore.StartsWith("$PSScriptRoot\", [StringComparison]::OrdinalIgnoreCase)) {
     throw "Keep the signing key outside this repository."
