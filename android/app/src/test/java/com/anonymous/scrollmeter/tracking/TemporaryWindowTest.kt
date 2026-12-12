@@ -28,6 +28,23 @@ class TemporaryWindowTest {
         assertFalse(isTemporaryWindow("com.android.settings", "QuickSettingsActivity", keyboard))
     }
 
+    @Test fun samsungShadeDismissalKeepsYouTubeUntilAnActualHomeActivity() {
+        val launcher = "com.sec.android.app.launcher"
+        val events = listOf(
+            "com.android.systemui" to "android.widget.FrameLayout",
+            launcher to "android.widget.FrameLayout",
+            "com.android.systemui" to "android.widget.FrameLayout",
+            YOUTUBE to "com.google.android.apps.youtube.app.watchwhile.MainActivity",
+            "com.android.systemui" to "android.widget.FrameLayout",
+            launcher to "android.widget.FrameLayout",
+            launcher to "android.widget.FrameLayout",
+        )
+        assertTrue(events.filterNot { (id, type) -> isTemporaryWindow(id, type, keyboard) }
+            .map { it.first } == listOf(YOUTUBE))
+        assertFalse(isTemporaryWindow(launcher, "com.sec.android.app.launcher.activities.LauncherActivity", keyboard))
+        assertFalse(isTemporaryWindow("com.android.settings", "android.widget.FrameLayout", keyboard))
+    }
+
     @Test fun appSwitchesStillReplaceTheForegroundWindow() {
         for (id in listOf("com.instagram.android", "com.google.android.youtube",
             "com.android.settings", "com.android.systemui", keyboard)) {

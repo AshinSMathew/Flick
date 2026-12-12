@@ -36,7 +36,6 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     private val detector = ScrollDetector()
     private var settleJob: Job? = null
     private var overlayCheck: Job? = null
-    private var retryOverlayAt = 0L
     private var scope: CoroutineScope? = null
     private var widget: OverlayController? = null
     private var prefs: Settings? = null
@@ -148,7 +147,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             // Temporary windows can disappear without a matching app window event.
             // Preserve both the swipe in progress and its original event timestamp.
             if (isTemporaryWindow(id, className, keyboard)) {
-                if (foreground != null) scheduleOverlayCheck()
+                if (foreground != null && widget?.visible != true) scheduleOverlayCheck()
                 return
             }
             windowEventTime = event.eventTime
@@ -171,8 +170,8 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             awaitFirstWindow = false
             changeWindow(id, event.windowId, pane.takeIf { foreground == id })
             render()
-        } else if (foreground == id) {
-            restoreOverlay()
+        } else if (foreground == id && settings.overlay && settings.tracking && widget?.visible != true) {
+            scheduleOverlayCheck()
         }
         if (!canMeasure(settings.tracking, settings.paused, foreground, window, id, event.windowId)) return
 
@@ -212,20 +211,17 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     }
 
     private fun scheduleOverlayCheck() {
-        overlayCheck?.cancel()
+        if (overlayCheck?.isActive == true) return
         overlayCheck = scope?.launch {
-            delay(400)
-            restoreOverlay()
+            // A system panel may still own the display on the first attempt.
+            for (wait in listOf(400L, 1_000L, 2_000L)) {
+                delay(wait)
+                if (widget?.visible == true || foreground == null || !eligibleScreen()) return@launch
+                failedOverlay = false
+                render()
+                if (!failedOverlay) break
+            }
         }
-    }
-
-    private fun restoreOverlay() {
-        val settings = prefs ?: return
-        if (foreground !in settings.apps || !settings.overlay || !settings.tracking ||
-            !settings.onboarding || !eligibleScreen() || widget?.visible == true) return
-        if (failedOverlay && SystemClock.uptimeMillis() < retryOverlayAt) return
-        failedOverlay = false
-        render()
     }
 
     private fun resetSwipe() {
@@ -294,7 +290,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         if (id != null && settings != null && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
             failedOverlay = !controller.render(settings, display.frame, appName(id),
                 rows.sumOf { it.total }, rows.filter { appName(it.packageId) == appName(id) }.sumOf { it.total })
-            if (failedOverlay) retryOverlayAt = SystemClock.uptimeMillis() + 1_000
+            if (failedOverlay) scheduleOverlayCheck()
         } else controller.remove()
         val calibration = settings?.calibration.takeUnless { display.landscape }
         val viewport = display.frame.height()
