@@ -1,6 +1,7 @@
 package com.anonymous.scrollmeter.data
 
 import android.content.Context
+import com.anonymous.scrollmeter.tracking.supportedPackages
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -54,7 +55,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         scope.launch {
             context.store.data.map { values ->
                 Settings(
-                    values[tracking] ?: true, values[apps].orEmpty(), values[overlay] ?: true,
+                    values[tracking] ?: true, values[apps].orEmpty().intersect(supportedPackages), values[overlay] ?: true,
                     values[size] ?: 1f, values[opacity] ?: 1f, values[x] ?: 1f, values[y] ?: .15f,
                     values[calibration], ThemeChoice.entries.find { it.name == values[theme] }
                         ?: ThemeChoice.System, values[onboarding] ?: false, values[paused] ?: false,

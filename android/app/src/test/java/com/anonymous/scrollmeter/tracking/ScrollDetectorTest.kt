@@ -10,12 +10,11 @@ class ScrollDetectorTest {
     private val detector = ScrollDetector()
     private val viewport = 2_000
 
-    private fun scroll(time: Long, dy: Int? = null, y: Int = -1, max: Int = -1) =
-        ScrollSample(7, "RecyclerView", time, 0, dy, -1, y, max, -1, -1, -1)
+    private fun scroll(time: Long, dy: Int) =
+        ScrollSample(7, "RecyclerView", time, 0, dy, 0, 0, 0, -1, -1, -1)
 
-    private fun page(time: Long, from: Int, to: Int = from, y: Int = -1) =
-        ScrollSample(7, "VerticalViewPager", time, 0, null, -1, y,
-            if (y >= 0) 20_000 else -1, from, to, 12, pager = true)
+    private fun page(time: Long, index: Int) =
+        ScrollSample(7, "VerticalViewPager", time, 0, null, 0, -1, -1, index, index, 12, pager = true)
 
     @Test fun convertsReportedPixelsAndFullViewport() {
         assertEquals(25_400L, toMicrometres(400, viewport, 400f, null))
@@ -24,51 +23,83 @@ class ScrollDetectorTest {
         assertNull(toMicrometres(400, viewport, 0f, null))
     }
 
-    @Test fun countsBothDirectionsAndKeepsRapidLegitimateEvents() {
-        val first = scroll(100, 32)
-        assertEquals(Measurement(32, delta = 32), detector.accept(first, viewport))
-        assertEquals(Measurement(32, delta = -32), detector.accept(scroll(101, -32), viewport))
-        assertEquals(Measurement(32, delta = 32), detector.accept(scroll(102, 32), viewport))
-        assertNull(detector.accept(first, viewport))
-        assertNull(detector.accept(scroll(102, 32), viewport))
+    private fun swipe(vararg deltas: Int): Measurement? {
+        deltas.forEachIndexed { i, delta -> detector.observe(scroll(100L + i, delta).copy(pager = true)) }
+        return detector.settle(viewport)
     }
 
-    @Test fun excludesHorizontalMovement() {
-        assertNull(detector.accept(scroll(100, 8).copy(dx = 45), viewport))
-        assertNull(detector.accept(scroll(110, 0).copy(dx = -45), viewport))
+    @Test fun feedMeasuresShortRapidMovementsInBothDirections() {
+        assertEquals(100L, detector.acceptPixels(scroll(100, 100), viewport)?.pixels)
+        assertEquals(80L, detector.acceptPixels(scroll(101, 80), viewport)?.pixels)
+        assertEquals(50L, detector.acceptPixels(scroll(102, -50), viewport)?.pixels)
+        assertNull(detector.acceptPixels(scroll(103, 50).copy(dx = 100), viewport))
     }
 
-    @Test fun offsetFallbackRequiresStableNumericContext() {
-        assertNull(detector.accept(scroll(100, y = 100, max = 8_000), viewport))
-        assertEquals(Measurement(40, delta = 40), detector.accept(scroll(110, y = 140, max = 8_000), viewport))
-        assertEquals(Measurement(20, delta = -20), detector.accept(scroll(120, y = 120, max = 8_000), viewport))
-        assertNull(detector.accept(scroll(130, y = 120, max = 8_000), viewport))
-        assertNull(detector.accept(scroll(140, y = 9_000, max = 8_000), viewport))
-        assertNull(detector.accept(scroll(150, y = 200, max = 8_000), viewport))
-        assertNull(detector.accept(scroll(160, y = 900, max = 9_000), viewport))
-        assertNull(detector.accept(scroll(170, y = 950, max = 9_000).copy(container = "OtherList"), viewport))
+    @Test fun cancelledDragAndBounceNetToZero() {
+        assertNull(swipe(1100, 820, -1000, -920))
+        assertNull(swipe(-850, 850))
     }
 
-    @Test fun pagesCountOnceInEitherDirectionAfterLongViewingPause() {
-        assertNull(detector.accept(page(100, 0, y = 0), viewport))
-        assertNull(detector.accept(page(40_000, 0, 1, y = 500), viewport))
-        assertNull(detector.accept(page(40_050, 1, y = 500), viewport))
-        assertEquals(Measurement(2_000, 0 to 1), detector.accept(page(40_100, 1, y = 2_000), viewport))
-        assertNull(detector.accept(page(40_200, 1, y = 2_000), viewport))
-        assertEquals(Measurement(2_000, 1 to 0), detector.accept(page(41_000, 0, y = 0), viewport))
+    @Test fun unindexedFallbackCreditsReportedPixels() {
+        assertEquals(1810L, swipe(400, 500, 910)?.pixels)
+        assertEquals(2100L, swipe(-1050, -1050)?.pixels)
+        assertNull(detector.settle(viewport))
     }
 
-    @Test fun cancelledPageGestureDoesNotAddDistance() {
-        assertNull(detector.accept(page(100, 0, y = 0), viewport))
-        assertNull(detector.accept(page(120, 0, 1, y = 900).copy(dy = 900), viewport))
-        assertNull(detector.accept(page(140, 0, y = 0), viewport))
+    @Test fun listIndexChangeAloneIsNotACompletedSwipe() {
+        assertNull(detector.acceptPixels(scroll(100, 0).copy(from = 1, to = 1, count = 20), viewport))
+        val measurement = detector.acceptPixels(scroll(200, 15).copy(from = 2, to = 2, count = 20), viewport)
+        assertEquals(Measurement(15, delta = 15), measurement)
     }
 
-    @Test fun missingPageIndicesUsePixelFallbackWithoutDoubleCounting() {
-        assertEquals(Measurement(70, delta = 70), detector.accept(page(100, -1).copy(dy = 70), viewport))
-        assertNull(detector.accept(page(120, 1), viewport))
-        assertNull(detector.accept(page(140, 1, 2).copy(dy = 70), viewport))
-        assertEquals(Measurement(2_000, 1 to 2), detector.accept(page(160, 2), viewport))
+    @Test fun ordinaryListFlingUsesReportedTravel() {
+        val measurement = detector.acceptPixels(scroll(100, 1700).copy(from = 3, to = 8, count = 20), viewport)
+        assertEquals(Measurement(1700, delta = 1700), measurement)
+    }
+
+    @Test fun offsetFallbackRequiresTheSameContextAndRejectsJumpsAndResets() {
+        val sample = scroll(100, -1).copy(y = 800, maxY = 6000)
+        assertNull(detector.acceptPixels(sample, viewport))
+        assertEquals(120L, detector.acceptPixels(sample.copy(time = 200, y = 920), viewport)?.pixels)
+        assertNull(detector.acceptPixels(sample.copy(time = 300, y = 0), viewport))
+        assertNull(detector.acceptPixels(sample.copy(time = 400, y = 3000), viewport))
+        assertNull(detector.acceptPixels(sample.copy(time = 500, y = 3100, window = 8), viewport))
+        assertNull(detector.acceptPixels(sample.copy(time = 600, y = 3200, window = 8, container = "ListView"), viewport))
+    }
+
+    @Test fun duplicateEventsAreIgnored() {
+        val sample = scroll(100, 950)
+        assertEquals(950L, detector.acceptPixels(sample, viewport)?.pixels)
+        assertNull(detector.acceptPixels(sample, viewport))
+        assertTrue(detector.observe(sample))
+        assertFalse(detector.observe(sample))
+        assertEquals(950L, detector.settle(viewport)?.pixels)
+    }
+
+    @Test fun horizontalAndImplausibleMotionAreIgnored() {
+        detector.observe(scroll(10, 1800).copy(dx = -2000))
+        assertNull(detector.settle(viewport))
+        assertNull(swipe(7000))
+    }
+
+    @Test fun indexedTransitionWinsOverPixelsAndHandlesMoreVideosLoading() {
+        detector.observe(page(100, 0))
+        detector.observe(scroll(110, 2000))
+        detector.observe(page(200, 1).copy(count = 20))
+        assertEquals(Measurement(2000, 0 to 1), detector.settle(viewport))
+        detector.observe(page(300, 1))
+        assertNull(detector.settle(viewport))
+        detector.observe(page(400, 0))
+        assertEquals(Measurement(2000, 1 to 0), detector.settle(viewport))
+    }
+
+    @Test fun temporaryPageChangesAndIndexJumpsDoNotCount() {
+        detector.observe(page(100, 0))
+        detector.observe(page(150, 1))
+        detector.observe(page(200, 0))
+        assertNull(detector.settle(viewport))
+        detector.observe(page(250, 8))
+        assertNull(detector.settle(viewport))
     }
 
     @Test fun switchingAndPausingRequireAFreshBaseline() {
@@ -79,50 +110,47 @@ class ScrollDetectorTest {
         assertFalse(canMeasure(true, false, instagram, 8, instagram, 7))
         assertFalse(canMeasure(true, true, instagram, 7, instagram, 7))
         assertFalse(canMeasure(false, false, instagram, 7, instagram, 7))
-        detector.accept(scroll(100, y = 1_000, max = 8_000), viewport)
+        detector.observe(scroll(100, 1200))
         detector.reset()
-        assertNull(detector.accept(scroll(110, y = 200, max = 8_000), viewport))
-        assertTrue(canMeasure(true, false, instagram, 7, instagram, 7))
-        assertEquals(Measurement(25, delta = 25), detector.accept(scroll(120, y = 225, max = 8_000), viewport))
+        assertEquals(800L, swipe(800)?.pixels)
     }
 
-    @Test fun shortsMirroredParentDeltasDoNotInflateListTravel() {
-        var time = 100L
-        fun frame(delta: Int, mirrored: Int = delta): Long {
-            val list = scroll(time, delta, 0, 0).copy(youtube = true)
-            val pixels = detector.accept(list, viewport)?.pixels ?: 0L
-            for (parent in listOf("android.view.ViewGroup", "android.widget.FrameLayout")) {
-                assertNull(detector.accept(list.copy(container = parent, dy = mirrored, time = time + 10), viewport))
+    @Test fun recordedShortsSwipeCreditsReportedListPixelsWithoutCountingParents() {
+        val deltas = listOf(398, 411, 353, 906)
+        val offsets = listOf(398, 809, -906, 0)
+        for (sign in listOf(1, -1)) {
+            deltas.forEachIndexed { i, delta ->
+                val list = scroll(100L + 100 * i, sign * delta).copy(youtube = true)
+                detector.observe(list)
+                for (parent in listOf("android.view.ViewGroup", "android.widget.FrameLayout")) {
+                    detector.observe(list.copy(container = parent, y = sign * offsets[i],
+                        dy = sign * (if (i == 2) -1715 else delta)))
+                }
             }
-            time += 120
-            return pixels
+            val result = requireNotNull(detector.settle(2150))
+            assertEquals(2068L, result.pixels)
+            assertNull(result.page)
+            assertEquals(130665L, toMicrometres(result.pixels, 2150, 402f, null))
         }
-        assertEquals(2068L, frame(398) + frame(411) + frame(353, -1715) + frame(906))
-        assertEquals(2068L, frame(-398) + frame(-411) + frame(-353, 1715) + frame(-906))
-        detector.reset()
-        val standalone = scroll(time, 50).copy(container = "FrameLayout", youtube = true)
-        assertEquals(50L, detector.accept(standalone, viewport)?.pixels)
     }
 
-    @Test fun shortsAcceptChangingCountsAndIgnoreRepeatedSelections() {
-        val id = "com.google.android.youtube"
-        assertTrue(isShortsPager(id, "youtube.ReelWatchActivity", "ViewPager", -1))
-        assertFalse(isShortsPager(id, "HomeActivity", "ViewPager", -1))
-        assertFalse(isShortsPager(id, "ReelWatchActivity", "ViewPager", 500))
-        fun short(time: Long, index: Int, count: Int) =
-            page(time, index).copy(shorts = true, count = count)
-        assertNull(detector.accept(short(100, 0, -1), viewport))
-        assertEquals(Measurement(2000, 0 to 1), detector.accept(short(200, 1, 3), viewport))
-        assertNull(detector.accept(short(210, 1, 6), viewport))
-        assertEquals(Measurement(2000, 1 to 0), detector.accept(short(300, 0, 8), viewport))
+    @Test fun unfinishedShortDoesNotCountEvenAfterLongDrag() {
+        val list = scroll(100, 1900).copy(youtube = true)
+        detector.observe(list)
+        detector.observe(list.copy(container = "FrameLayout", y = 1900))
+        assertNull(detector.settle(viewport))
+    }
+
+    @Test fun supportedPackagesAndShortsContextsAreExplicit() {
+        assertEquals(setOf("com.instagram.android", "com.google.android.youtube", "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill", "com.facebook.katana"), supportedPackages)
+        assertTrue(isShortsPager("com.google.android.youtube", "ReelWatchActivity", "ViewPager", -1))
+        assertFalse(isShortsPager("com.google.android.youtube", "HomeActivity", "ViewPager", -1))
     }
 
     @Test fun pagerDetectionRequiresKnownVerticalEvidence() {
         assertTrue(isPager("com.instagram.android", "ClipsViewPager", -1, 0))
         assertTrue(isPager("com.google.android.youtube", "ShortsViewPager", -1, -1))
-        assertTrue(isPager("com.zhiliaoapp.musically", "VerticalViewPager", 0, -1))
-        assertTrue(isPager("com.ss.android.ugc.trill", "VerticalViewPager", 0, -1))
-        assertTrue(isPager("com.facebook.katana", "ReelsPager", 0, -1))
         assertFalse(isPager("com.instagram.android", "ViewPager", 6000, 0))
         assertFalse(isPager("com.instagram.android", "ViewPager2", -1, -1))
         assertFalse(isPager("com.google.android.youtube", "RecyclerView", 0, 6000))

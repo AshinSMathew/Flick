@@ -326,7 +326,7 @@ private fun SettingsScreen(
     }
     Panel {
         Section("Measurement")
-        Body("Scroll Meter estimates content travel from Android scroll events and the usable display height.")
+        Body("Feeds use Android’s reported scroll movement. Confirmed page changes use an estimate of the usable screen height. Scroll Meter measures content travel.")
         Body(config.calibration?.let { "Portrait calibration · %.1f cm".format(it) }
             ?: "Automatic physical screen measurement")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -360,7 +360,7 @@ private fun SettingsScreen(
         Detail("Last page transition", status.page?.let { "${it.first} → ${it.second}" } ?: "—")
         Detail("Method", status.method ?: "—")
         Detail("Accepted / rejected", "${status.accepted} / ${status.rejected}")
-        Detail("Estimated viewport", status.height?.let(::formatDistance) ?: "—")
+        Detail("Estimated usable height", status.height?.let(::formatDistance) ?: "—")
         Detail("Overlay", if (status.overlayVisible) "Visible" else "Hidden")
     }
     if (showDelete) AlertDialog(

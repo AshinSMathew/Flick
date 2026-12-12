@@ -26,6 +26,7 @@ private val genericPagers = setOf("ViewPager", "ViewPager2")
 private val verticalPagers = setOf("VerticalViewPager", "VerticalPager")
 private val instagramPagers = setOf("ClipsViewPager", "ReelsViewPager", "ReelsPager")
 private val youtubePagers = setOf("ShortsViewPager", "ShortsPager", "ReelViewPager", "ReelPlayerViewPager")
+private val facebookPagers = setOf("ReelsViewPager", "ReelsPager")
 private val shortsScreens = setOf("ReelWatchActivity", "ShortsActivity")
 
 internal fun isShortsPager(id: String, pane: String?, container: String, maxX: Int): Boolean {
@@ -34,7 +35,6 @@ internal fun isShortsPager(id: String, pane: String?, container: String, maxX: I
     return name in youtubePagers || name in verticalPagers ||
         (pane?.substringAfterLast('.') in shortsScreens && (name in genericPagers || name == "RecyclerView"))
 }
-private val facebookPagers = setOf("ReelsViewPager", "ReelsPager")
 
 fun isPager(packageId: String, className: String, maxX: Int, maxY: Int): Boolean {
     if (packageId !in supportedPackages || maxX > 0) return false

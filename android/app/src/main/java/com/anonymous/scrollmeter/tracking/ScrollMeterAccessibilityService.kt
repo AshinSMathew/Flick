@@ -24,6 +24,8 @@ import com.anonymous.scrollmeter.localDay
 import com.anonymous.scrollmeter.overlay.OverlayController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -32,6 +34,8 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
     private val app get() = application as ScrollMeterApp
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val detector = ScrollDetector()
+    private var settleJob: Job? = null
+    private var mirroredListAt: Long? = null
     private var scope: CoroutineScope? = null
     private var widget: OverlayController? = null
     private var prefs: Settings? = null
@@ -115,7 +119,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             previous?.apps != settings?.apps ||
             previous?.calibration != settings?.calibration
         ) {
-            detector.reset()
+            resetSwipe()
             rejectedInContext = 0
             acceptedInContext = false
             if (previous != null) windowEventTime = SystemClock.uptimeMillis()
@@ -149,7 +153,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
                     className.endsWith("Dialog") -> {
                     transient = true
                     recoverKeyboard = id == keyboard
-                    detector.reset()
+                    resetSwipe()
                     app.stats.flushSoon()
                 }
                 else -> changeWindow(id.takeIf { it in supportedPackages }, event.windowId, className)
@@ -160,7 +164,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         val shorts = isShortsPager(id, pane, className, event.maxScrollX)
         val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         if (selected) {
-            if (!shorts || event.currentItemIndex < 0) return
+            if (event.currentItemIndex < 0 || (!shorts && !isPager(id, className, event.maxScrollX, event.maxScrollY))) return
         } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
         if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
@@ -179,12 +183,43 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             if (selected) event.currentItemIndex else event.fromIndex,
             if (selected) event.currentItemIndex else event.toIndex, event.itemCount,
             shorts || isPager(id, className, event.maxScrollX, event.maxScrollY),
-            shorts,
             youtube = id == "com.google.android.youtube",
+            selected = selected,
         )
+        val name = className.substringAfterLast('.')
+        val unindexedYouTube = sample.youtube && sample.maxY <= 0 && sample.count <= 0
+        val mirroredList = unindexedYouTube && name == "RecyclerView"
+        if (mirroredList) mirroredListAt = sample.time
+        val mirrorParent = unindexedYouTube && (name == "ViewGroup" || name == "FrameLayout")
+        val matchingMirror = mirrorParent && mirroredListAt?.let { sample.time - it in 0..280 } == true
+        if (mirrorParent && !matchingMirror) return
+        if (!sample.pager && !mirroredList && !matchingMirror) {
+            if (settleJob?.isActive == true) return
+            val measurement = detector.acceptPixels(sample, display.frame.height())
+            recordMeasurement(id, settings, sample, measurement)
+            return
+        }
+        if (!detector.observe(sample)) return
+        settleJob?.cancel()
+        settleJob = scope?.launch {
+            delay(280)
+            if (!transient && eligibleScreen() && canMeasure(settings.tracking, settings.paused,
+                    foreground, window, id, sample.window)) {
+                recordMeasurement(id, settings, sample, detector.settle(display.frame.height()))
+            }
+        }
+    }
+
+    private fun resetSwipe() {
+        settleJob?.cancel()
+        settleJob = null
+        mirroredListAt = null
+        detector.reset()
+    }
+
+    private fun recordMeasurement(id: String, settings: Settings, sample: ScrollSample, measurement: Measurement?) {
         val viewport = display.frame.height()
         val calibration = settings.calibration.takeUnless { display.landscape }
-        val measurement = detector.accept(sample, viewport)
         val um = measurement?.let { toMicrometres(it.pixels, viewport, display.ydpi, calibration) }
         val status = app.status.value
         if (measurement == null || um == null || um <= 0) {
@@ -203,12 +238,12 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         app.status.value = status.copy(accepted = status.accepted + 1, limited = false,
             delta = measurement.delta ?: status.delta,
             page = measurement.page ?: status.page,
-            method = if (measurement.page == null) "Pixels" else "Viewport")
+            method = if (measurement.page == null) "Pixels" else "Page change")
     }
 
     private fun changeWindow(id: String?, windowId: Int, className: String?) {
         if (foreground != id || window != windowId || pane != className || transient) {
-            detector.reset()
+            resetSwipe()
             rejectedInContext = 0
             acceptedInContext = false
             app.stats.flushSoon()
@@ -254,7 +289,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         if (scope == null) return
         display = measureDisplay(this, wm)
-        detector.reset()
+        resetSwipe()
         failedOverlay = false
         render()
     }
@@ -279,7 +314,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         unregisterReceiver(screen)
         widget?.remove()
         widget = null
-        detector.reset()
+        resetSwipe()
         foreground = null
         window = -1
         windowEventTime = 0L
