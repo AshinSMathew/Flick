@@ -55,7 +55,8 @@ private val metadataAsset = Regex("$RELEASES/download/v[0-9]+[.][0-9]+[.][0-9]+/
 
 internal fun allowedRedirect(from: URI, to: URI, asset: Boolean): Boolean = when {
     asset -> trustedRedirect(to)
-    from.toString() == "$RELEASES/latest/download/update.json" -> metadataAsset.matches(to.toString())
+    from.toString() == "$RELEASES/latest/download/update.json" ->
+        metadataAsset.matches(to.toString()) || trustedRedirect(to)
     metadataAsset.matches(from.toString()) || trustedRedirect(from) -> trustedRedirect(to)
     else -> false
 }
