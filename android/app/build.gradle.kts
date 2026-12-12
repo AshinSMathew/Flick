@@ -15,10 +15,10 @@ android {
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0"
+        versionCode = 4
+        versionName = "1.0.0"
         val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
-            .getOrElse("https://raw.githubusercontent.com/AshinSMathew/ScrollMeter/main/update.json")
+            .getOrElse("https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/update.json")
         val uri = URI(endpoint)
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null)
         buildConfigField("String", "UPDATE_URL", "\"$endpoint\"")

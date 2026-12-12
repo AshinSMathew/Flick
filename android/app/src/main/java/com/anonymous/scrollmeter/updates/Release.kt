@@ -50,6 +50,16 @@ internal fun parseRelease(text: String): Release = JsonReader(text.reader()).use
     )
 }
 
+private const val RELEASES = "https://github.com/AshinSMathew/ScrollMeter/releases"
+private val metadataAsset = Regex("$RELEASES/download/v[0-9]+[.][0-9]+[.][0-9]+/update[.]json")
+
+internal fun allowedRedirect(from: URI, to: URI, asset: Boolean): Boolean = when {
+    asset -> trustedRedirect(to)
+    from.toString() == "$RELEASES/latest/download/update.json" -> metadataAsset.matches(to.toString())
+    metadataAsset.matches(from.toString()) || trustedRedirect(from) -> trustedRedirect(to)
+    else -> false
+}
+
 internal fun trustedRedirect(uri: URI) = uri.scheme == "https" &&
     uri.rawAuthority in setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com") &&
     uri.fragment == null && uri.rawPath.matches(
@@ -71,8 +81,9 @@ internal fun <T> fetch(uri: URI, asset: Boolean, read: (InputStream, Long?) -> T
             when (http.responseCode) {
                 200 -> return http.inputStream.use { read(it, http.contentLengthLong.takeIf { n -> n >= 0 }) }
                 301, 302, 303, 307, 308 -> {
-                    target = URI(http.getHeaderField("Location"))
-                    require(asset && trustedRedirect(target))
+                    val next = target.resolve(http.getHeaderField("Location"))
+                    require(allowedRedirect(target, next, asset))
+                    target = next
                 }
                 else -> error("Request failed")
             }

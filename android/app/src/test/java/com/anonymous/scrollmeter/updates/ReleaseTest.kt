@@ -43,6 +43,19 @@ class ReleaseTest {
         }
     }
 
+    @Test fun latestMetadataFollowsOnlyThisRepositoryAndGitHubAssets() {
+        val base = "https://github.com/AshinSMathew/ScrollMeter/releases"
+        val latest = URI("$base/latest/download/update.json")
+        val tagged = URI("$base/download/v1.0.0/update.json")
+        val asset = URI("https://release-assets.githubusercontent.com/github-production-release-asset/123/a-b?sig=x")
+        assertTrue(allowedRedirect(latest, tagged, false))
+        assertTrue(allowedRedirect(tagged, asset, false))
+        assertFalse(allowedRedirect(latest, URI(tagged.toString().replace("ScrollMeter", "Other")), false))
+        assertFalse(allowedRedirect(latest, URI("$base/download/v1.0.0/other.json"), false))
+        assertFalse(allowedRedirect(tagged, URI("https://example.org/update.json"), false))
+        assertFalse(allowedRedirect(latest, tagged, true))
+    }
+
     @Test fun restrictsRedirects() {
         val url = "https://release-assets.githubusercontent.com/github-production-release-asset/123/a-b?sig=x"
         assertTrue(trustedRedirect(URI(url)))

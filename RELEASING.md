@@ -1,42 +1,54 @@
-# Publishing Scroll Meter APK updates
+# Publishing Scroll Meter
 
-## Signing identity
+Run these commands in PowerShell from the project root. This process builds a signed APK and update metadata locally. Publishing is manual.
 
-Keep `com.anonymous.scrollmeter` and the same private signing key for every release. If you already distributed a privately signed build, use its original key. The historical debug keystore is public and unsafe for distribution. Debug builds support USB updates with their original key. Switching to a different signing key cannot preserve that installation in place. Uninstalling erases local data.
+## 1. Create a private signing key once
 
-For a new signing identity, create a keystore once outside the repository with JDK 17. Use a strong password at the prompt.
-
-```powershell
-keytool -genkeypair -keystore "$HOME\scroll-meter.p12" -storetype PKCS12 -alias scrollmeter -keyalg RSA -keysize 4096 -validity 15000
-```
-
-Keep encrypted offline backups and store passwords separately in a password manager. Restrict access to the key. Never upload it. Losing it blocks future updates.
-
-## Build
-
-In `android/app/build.gradle.kts`, increase versionCode for each release and set versionName. Use a positive integer up to 2100000000 and a short version such as 2.1. The default metadata endpoint is `https://raw.githubusercontent.com/AshinSMathew/ScrollMeter/main/update.json`. To override it before building, set `scrollMeterUpdateUrl` in your user Gradle properties to a direct HTTPS JSON URL. Metadata redirects are disabled. Keep the URL public and free of secrets.
-
-Run from `android` in a temporary PowerShell session. Close it after building. For keys with separate passwords, supply SCROLL_KEY_PASSWORD separately.
+Skip this step if you have already created the production key. Use JDK 17 and keep the keystore outside the repository. The following commands use the local JDK if present, otherwise the JDK on PATH.
 
 ```powershell
-$env:SCROLL_STORE_FILE = "$HOME\scroll-meter.p12"
-$env:SCROLL_KEY_ALIAS = "scrollmeter"
-$env:SCROLL_STORE_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "Keystore password" -AsSecureString)).Password
-$env:SCROLL_KEY_PASSWORD = $env:SCROLL_STORE_PASSWORD
-.\gradlew.bat --no-daemon :app:testReleaseUnitTest :app:assembleRelease
-$apk = Get-Item .\app\build\outputs\apk\release\app-release.apk
-& "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0\apksigner.bat" verify --print-certs $apk.FullName
-(Get-FileHash $apk.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-$apk.Length
+$keytool = ".\android\.gradle\toolchain\jdk-17.0.21.1+2\bin\keytool.exe"
+if (!(Test-Path $keytool)) { $keytool = "keytool.exe" }
+New-Item -ItemType Directory -Force "$HOME\ScrollMeterSigning" | Out-Null
+& $keytool -genkeypair -keystore "$HOME\ScrollMeterSigning\scroll-meter.p12" -storetype PKCS12 -alias scrollmeter -keyalg RSA -keysize 4096 -validity 15000 -dname "CN=Scroll Meter"
 ```
 
-Confirm the certificate fingerprint against your previous trusted build before distributing. Never publish a debug, unsigned or test-key APK.
+Enter a long, unique password at the prompts. Store it in a password manager. Keep an encrypted offline backup of the .p12 file. Anyone with both can sign updates. Losing either can prevent future updates. Never upload the key, credentials or a debug APK. The historical debug key is exposed in Git history.
 
-## Publish
+Keep the application ID `com.anonymous.scrollmeter` and the same release key for every version. Android cannot update a debug installation in place with a different signing key. Uninstalling clears its local data. Test the first production APK on a spare device if the original data matters.
 
-1. Test an in-place update on a spare device with a previous release. Record daily, historical and per-app totals, calibration, enabled apps, widget position, theme and limits. Install the signed upgrade without uninstalling. Confirm these values and onboarding are preserved. If tracking is disconnected, open Settings → Tracking → Open Accessibility Settings and enable Scroll Meter again.
-2. Create a GitHub Release in AshinSMathew/ScrollMeter with a new tag such as v2.1. Attach the signed APK and publish the release. Use letters, digits, dots, underscores and hyphens for the tag and filename, starting with a letter or digit. The APK limit is 256 MiB.
-3. Copy `update.example.json` to `update.json` at the repository root. Enter the exact APK versionCode and versionName, the public GitHub release asset download link, SHA-256, short plain-text changelog and byte length. Omit fileSizeBytes if unknown. Replace all placeholders. Use the stable GitHub download link, never a temporary redirected URL.
-4. Commit the metadata to main after confirming the asset is publicly accessible. Check the raw endpoint and use Settings → Software update on an older signed installation. Verify cancellation, retry, source permission, installer confirmation and data retention. Existing versions without the updater require one manual compatible upgrade.
+## 2. Build and verify
 
-Automatic checks run when Scroll Meter opens, with a 24-hour interval after success. Dismissed versions remain available through manual checks. Downloads interrupted by process death restart on retry. Verified files are checked again before installation. No background polling or push service is used.
+The first release uses versionName `1.0.0` and versionCode `4`. For every subsequent release, edit both in `android/app/build.gradle.kts`. For example, use `1.0.1` and `5`. Edit `release-notes.txt` with the changes users should see.
+
+Install Android SDK Platform 35 and Build Tools 35.0.0. Run the following command and enter the keystore password when prompted.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\prepare-release.ps1
+```
+
+Only use the output after a successful build. Record the printed signer certificate SHA-256 fingerprint and compare it with every subsequent build. The script runs release unit tests, verifies the signature and generates two files in `android/app/build/outputs/github/v1.0.0/` for the first release.
+
+- `ScrollMeter.apk` is the signed installer.
+- `update.json` includes the version, notes, tag-specific APK URL, byte length and APK SHA-256 checksum.
+
+Check the file hash independently if needed.
+
+```powershell
+Get-FileHash .\android\app\build\outputs\github\v1.0.0\ScrollMeter.apk -Algorithm SHA256
+```
+
+## 3. Publish on GitHub
+
+1. Review the source changes. Commit and push the release source and notes to main. Keep the generated files out of Git.
+2. Open [New release](https://github.com/AshinSMathew/ScrollMeter/releases/new). Create tag `v1.0.0` from the exact commit you built. Use the title **Scroll Meter 1.0.0** and paste the release notes.
+3. Attach both generated files from the same folder without renaming them. Publish a stable release and mark it latest. Avoid drafts and prereleases for public updates.
+4. After the repository is public, open [latest metadata](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/update.json) and [latest APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) in a signed-out browser. Confirm the files download. Check Settings → Software update on the installed release.
+
+## Subsequent releases
+
+Repeat steps 2 and 3 using the new version, matching tag and freshly generated files. Use tags exactly in the form `vMAJOR.MINOR.PATCH`. Never replace an existing release in place. No update.json commit or GitHub token in the app is required.
+
+The app checks GitHub's latest release when opened, up to once per 24 hours after a successful check. Manual checks bypass this interval. A higher versionCode triggers an optional update. A private repository cannot serve anonymous checks. The build property `scrollMeterUpdateUrl` overrides the default endpoint. Leave it unset for this workflow.
+
+Before wider distribution, test an upgrade from the previous signed release. Verify the update dialog, cancellation, retry, Android installation confirmation, totals, history, calibration, limits and widget settings. If tracking disconnects, enable Scroll Meter again in Android accessibility settings.

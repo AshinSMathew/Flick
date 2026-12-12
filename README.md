@@ -8,7 +8,9 @@ Scroll Meter measures scrolling distance in Instagram, YouTube, Facebook and Fac
 
 ## Download
 
-Download a signed APK from [GitHub Releases](https://github.com/AshinSMathew/ScrollMeter/releases) when available. Scroll Meter supports Android 8.0 and later.
+[Download the latest signed APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) · [Release notes](https://github.com/AshinSMathew/ScrollMeter/releases/latest)
+
+Scroll Meter supports Android 8.0 and later.
 
 Open **Settings → Software update** to check manually or disable automatic checks. Release builds can download and verify an update before Android asks you to install it. See [Publishing updates](RELEASING.md) for signing instructions and debug build compatibility.
 
