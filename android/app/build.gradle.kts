@@ -15,7 +15,7 @@ android {
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
+        versionCode = 6
         versionName = "1.0.1"
         val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
             .getOrElse("https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/update.json")

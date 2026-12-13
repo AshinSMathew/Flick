@@ -1,1 +1,5 @@
-﻿Improved compatibility with GitHub redirects when checking for application updates.
+﻿- Redesigned History page with interactive weekly charts.
+- Added total and weekly scrolling distance.
+- Added Sunday-to-Saturday usage tracking.
+- Improved local storage management.
+- Added icons to Settings sections
