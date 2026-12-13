@@ -116,7 +116,10 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                             if (tab != 0) Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                             when (tab) {
                                 0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
-                                1 -> History(today, rows, live)
+                                1 -> {
+                                    val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
+                                    History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
+                                }
                                 2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility) {
                                     app.clearStatistics()
                                 }

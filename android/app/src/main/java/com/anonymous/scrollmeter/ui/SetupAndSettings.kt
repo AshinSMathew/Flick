@@ -72,6 +72,14 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
 }
 
 @Composable
+internal fun SettingSection(icon: Mark, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Glyph(icon, MaterialTheme.colorScheme.primary)
+        Section(title)
+    }
+}
+
+@Composable
 internal fun SettingsScreen(
     updates: com.anonymous.scrollmeter.updates.Updates,
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
@@ -81,7 +89,7 @@ internal fun SettingsScreen(
     var showCalibration by rememberSaveable { mutableStateOf(false) }
     var showDisclosure by rememberSaveable { mutableStateOf(false) }
     Panel {
-        Section("Floating widget")
+        SettingSection(Mark.Widget, "Floating widget")
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
         Body(when {
             !config.overlay -> "Turn this on to show the counter again in your selected apps."
@@ -97,14 +105,14 @@ internal fun SettingsScreen(
         }
     }
     Panel {
-        Section("Tracking")
+        SettingSection(Mark.Target, "Tracking")
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { id, value -> prefs.select(id, value) }
     }
     Panel {
-        Section("Measurement")
+        SettingSection(Mark.Ruler, "Measurement")
         Body("Feeds use Android’s reported scroll movement. Confirmed page changes use an estimate of the usable screen height. Scroll Meter measures content travel.")
         Body(config.calibration?.let { "Portrait calibration · %.1f cm".format(it) }
             ?: "Automatic physical screen measurement")
@@ -114,7 +122,7 @@ internal fun SettingsScreen(
         }
     }
     Panel {
-        Section("Appearance")
+        SettingSection(Mark.Appearance, "Appearance")
         ThemeChoice.entries.forEach { choice ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(config.theme == choice, onClick = { prefs.theme(choice) })
@@ -128,12 +136,12 @@ internal fun SettingsScreen(
     }
     UpdatePanel(updates)
     Panel {
-        Section("Local data")
-        Body("Daily totals and settings stay on this device. Scroll Meter works offline and excludes its records from backup. It connects to GitHub only to check for and download updates.")
+        SettingSection(Mark.Lock, "Local data")
+        Body("Daily app distances stay on this device for the current week only. Each Sunday they roll into a single cumulative total. Scroll Meter works offline and excludes its records from backup. It connects to GitHub only to check for and download updates.")
         TextButton(onClick = { showDelete = true }) { Text("Delete all statistics", color = MaterialTheme.colorScheme.error) }
     }
     if (BuildConfig.DEBUG) Panel {
-        Section("Diagnostics")
+        SettingSection(Mark.Stats, "Diagnostics")
         Detail("Service", if (status.connected) "Connected" else "Disconnected")
         Detail("Foreground", status.foreground?.let(::appName) ?: "—")
         Detail("Vertical travel", status.delta?.let { "$it px" } ?: "—")
@@ -145,7 +153,7 @@ internal fun SettingsScreen(
     }
     if (showDelete) AlertDialog(
         onDismissRequest = { showDelete = false }, title = { Text("Delete all statistics?") },
-        text = { Text("This permanently clears your recorded scrolling history.") },
+        text = { Text("This permanently clears this week’s history and your total distance.") },
         confirmButton = { TextButton(onClick = { showDelete = false; clear() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Cancel") } },
     )

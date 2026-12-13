@@ -36,7 +36,7 @@ private const val DEBUG_INFO = "This debug build uses a different signing key. T
 internal fun UpdatePanel(updates: Updates) {
     val s by updates.state.collectAsStateWithLifecycle()
     Panel {
-        Section("Software update")
+        SettingSection(Mark.Download, "Software update")
         Detail(if (BuildConfig.DEBUG) "Debug version" else "Current version", s.installed.ifEmpty { "—" })
         if (BuildConfig.DEBUG) {
             Body(DEBUG_INFO)

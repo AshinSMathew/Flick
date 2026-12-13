@@ -89,3 +89,15 @@ Android requires the same signing key for an in-place update. Switching between 
 ```
 
 To prepare a signed APK and its update metadata, run [prepare-release.ps1](prepare-release.ps1) from the repository root with your private release keystore.
+
+### Publish an Android update
+
+Install GitHub CLI with `winget install --id GitHub.cli --exact`, reopen PowerShell and run `gh auth login --hostname github.com` with an account that can publish releases to AshinSMathew/ScrollMeter.
+
+1. Set `versionName` and `versionCode` yourself in `android/app/build.gradle.kts`. You can keep the same name for a small fix. The code must exceed the one in the latest release's `update.json`.
+2. Edit `release-notes.txt`. Commit and push the intended source before creating a new version tag. The script uses local HEAD for new tags and never pushes commits.
+3. Run `.\prepare-release.ps1 -Publish` from the repository root and enter the original keystore password. Without `-Publish`, the script only prepares local files.
+
+Publishing requires an existing latest release with valid update metadata. For the same version it replaces `ScrollMeter.apk` first and then `update.json`, keeping the existing tag and GitHub release description. A new version creates a new latest release. The script checks both SHA-256 hashes against GitHub.
+
+Replacement uses `gh release upload --clobber`, which deletes each old asset before uploading its replacement. If interrupted, check both files on GitHub. If metadata is missing, restore the matching generated `update.json` from `android/app/build/outputs/github/v<version>` after verifying the APK hash.

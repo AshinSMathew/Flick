@@ -2,6 +2,11 @@ package com.anonymous.scrollmeter.data
 
 import android.database.sqlite.SQLiteException
 import android.util.Log
+import androidx.room.PrimaryKey
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.anonymous.scrollmeter.weekStart
+import java.time.LocalDate
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -28,6 +33,9 @@ data class DailyScrollStats(
     val updatedAt: Long,
 )
 
+@Entity
+data class PreviousDistance(@PrimaryKey val id: Int = 1, val total: Long)
+
 @Dao
 interface ScrollStatsDao {
     @Query("SELECT * FROM DailyScrollStats")
@@ -43,12 +51,29 @@ interface ScrollStatsDao {
     """)
     suspend fun increment(day: String, id: String, total: Long, pixels: Long, pages: Long, timestamp: Long)
 
+    @Query("SELECT total FROM PreviousDistance WHERE id = 1")
+    suspend fun previous(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun savePrevious(value: PreviousDistance)
+
+    @Query("DELETE FROM DailyScrollStats WHERE date < :start OR date >= :end")
+    suspend fun prune(start: String, end: String)
+
     @Query("DELETE FROM DailyScrollStats")
     suspend fun clear()
 }
 
-@Database(entities = [DailyScrollStats::class], version = 1, exportSchema = false)
+@Database(entities = [DailyScrollStats::class, PreviousDistance::class], version = 2, exportSchema = false)
 abstract class ScrollMeterDatabase : RoomDatabase() {
+    companion object {
+        val migration1To2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE PreviousDistance (id INTEGER NOT NULL PRIMARY KEY, total INTEGER NOT NULL)")
+            }
+        }
+    }
+
     abstract fun stats(): ScrollStatsDao
 }
 
@@ -65,7 +90,8 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
     private val mutex = Mutex()
     private val committed = mutableMapOf<Pair<String, String>, DailyScrollStats>()
     private val pending = mutableMapOf<Pair<String, String>, DailyScrollStats>()
-    private var loaded = false
+    private var loadedWeek: LocalDate? = null
+    val previousDistance = MutableStateFlow(0L)
     private var scheduled: Job? = null
     val rows = MutableStateFlow<List<DailyScrollStats>>(emptyList())
     val todayRows = MutableStateFlow<List<DailyScrollStats>>(emptyList())
@@ -77,7 +103,7 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
     fun selectDay(day: String) {
         visibleDay = day
         publishToday()
-        if (pending.isNotEmpty()) flushSoon()
+        flushSoon()
     }
 
     fun record(day: String, id: String, distance: Long, isPage: Boolean, timestamp: Long) {
@@ -103,22 +129,38 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
 
     internal suspend fun flush() = mutex.withLock {
         try {
-            if (!loaded) {
-                dao.all().associateByTo(committed) { it.date to it.packageId }
-                loaded = true
-            }
+            val start = LocalDate.now().weekStart()
+            val from = start.toString()
+            val until = start.plusWeeks(1).toString()
             val batch = pending.toMap()
-            if (batch.isNotEmpty()) {
-                db.withTransaction {
+            val refresh = loadedWeek != start || batch.values.any { it.date < from || it.date >= until }
+            if (refresh || batch.isNotEmpty()) {
+                val snapshot = db.withTransaction {
                     for (row in batch.values) {
                         if (dao.insert(row) == -1L) {
                             dao.increment(row.date, row.packageId, row.total, row.pixelDistance,
                                 row.viewportDistance, row.updatedAt)
                         }
                     }
+                    // Roll expired rows into a single counter atomically, including late writes.
+                    if (refresh) {
+                        val (week, expired) = dao.all().partition { it.date >= from && it.date < until }
+                        val previous = (dao.previous() ?: 0L) + expired.sumOf { it.total }
+                        if (expired.isNotEmpty()) {
+                            dao.savePrevious(PreviousDistance(total = previous))
+                            dao.prune(from, until)
+                        }
+                        week to previous
+                    } else null
+                }
+                if (snapshot != null) {
+                    committed.clear()
+                    snapshot.first.associateByTo(committed) { it.date to it.packageId }
+                    previousDistance.value = snapshot.second
+                    loadedWeek = start
                 }
                 for ((key, row) in batch) {
-                    committed[key] = committed[key]?.add(row) ?: row
+                    if (!refresh) committed[key] = committed[key]?.add(row) ?: row
                     val latest = pending.getValue(key)
                     if (latest.total == row.total) pending.remove(key)
                     else pending[key] = latest.copy(total = latest.total - row.total,
@@ -140,9 +182,12 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
             val before = pending.toMap()
             pending.clear()
             try {
-                dao.clear()
+                db.withTransaction {
+                    dao.clear()
+                    dao.savePrevious(PreviousDistance(total = 0))
+                }
                 committed.clear()
-                loaded = true
+                previousDistance.value = 0L
                 rows.value = emptyList()
                 publishToday()
                 error.value = false

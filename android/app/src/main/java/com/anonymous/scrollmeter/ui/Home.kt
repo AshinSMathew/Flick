@@ -178,8 +178,8 @@ private fun DistanceDial(data: DashboardData, edit: () -> Unit) {
 private fun Summary(data: DashboardData) {
     val c = MaterialTheme.colorScheme
     val items = listOf(
-        Triple(Mark.Ruler, "Yesterday", formatDistance(data.totals[data.today.minusDays(1)] ?: 0)),
-        Triple(Mark.Calendar, "Last 7 days", formatDistance(data.week.sumOf { data.totals[it] ?: 0L })),
+        Triple(Mark.Ruler, "Yesterday", if (data.today == data.week.first()) "—" else formatDistance(data.totals[data.today.minusDays(1)] ?: 0)),
+        Triple(Mark.Calendar, "This week", formatDistance(data.weeklyDistance)),
         Triple(Mark.Apps, "Apps today", data.current.count { it.value > 0 }.toString()),
     )
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,9 +200,9 @@ private fun Weekly(data: DashboardData, apps: List<String>) {
     val c = MaterialTheme.colorScheme
     var chosen by rememberSaveable { mutableStateOf("All") }
     val active = chosen.takeIf { it in apps } ?: "All"
-    val totals = data.byApp[active] ?: data.totals
+    val totals = if (active == "All") data.totals else data.byApp[active].orEmpty()
     val peak = data.week.maxOf { totals[it] ?: 0L }.coerceAtLeast(1L)
-    var selected by rememberSaveable(data.today.toString()) { mutableIntStateOf(6) }
+    var selected by rememberSaveable(data.today.toString()) { mutableIntStateOf(data.week.indexOf(data.today)) }
     val day = data.week[selected]
     Panel {
         Section("Weekly distance")
@@ -234,7 +234,7 @@ private fun Weekly(data: DashboardData, apps: List<String>) {
                 val distance = totals[date] ?: 0L
                 val current = index == selected
                 val label = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
-                Column(Modifier.weight(1f).selectable(current) { selected = index }.semantics {
+                Column(Modifier.weight(1f).selectable(current, enabled = date <= data.today) { selected = index }.semantics {
                     contentDescription = "$date, ${formatDistance(distance)}"
                 }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(96.dp), contentAlignment = Alignment.BottomCenter) {
@@ -277,10 +277,10 @@ private fun Milestones(data: DashboardData, edit: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Panel {
         Section("Days within your limit")
-        Text("${data.recentWithin} of 7 days", style = meterType.headlineMedium)
+        Text("${data.within} of ${data.recorded} recorded days", style = meterType.headlineMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (i in 7L downTo 1L) {
-                val value = data.totals[data.today.minusDays(i)] ?: 0L
+            for (day in data.week) {
+                val value = if (day < data.today) data.totals[day] ?: 0L else 0L
                 Box(Modifier.weight(1f).height(8.dp).background(when {
                     value == 0L -> c.surfaceVariant
                     value <= data.limit -> c.primary
@@ -288,7 +288,7 @@ private fun Milestones(data: DashboardData, edit: () -> Unit) {
                 }, RoundedCornerShape(4.dp)))
             }
         }
-        Body("Last seven complete days · ${data.recorded} recorded. Days without data don’t count.")
+        Body("Only completed days with activity this week count.")
         Button(onClick = edit, shape = RoundedCornerShape(12.dp)) {
             Glyph(Mark.Target)
             Spacer(Modifier.width(8.dp))
@@ -297,9 +297,9 @@ private fun Milestones(data: DashboardData, edit: () -> Unit) {
     }
     Panel {
         Section("Milestones")
-        Body("Recorded days within your current limit, across all history.")
+        Body("Completed days within your limit this week.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1, 7, 30).forEach { days ->
+            listOf(1, 3, 5).forEach { days ->
                 val earned = data.within >= days
                 Column(Modifier.weight(1f).background(c.surfaceContainer, RoundedCornerShape(12.dp))
                     .padding(vertical = 16.dp).semantics { stateDescription = if (earned) "Earned" else "Locked" },

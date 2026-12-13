@@ -1,10 +1,17 @@
 [CmdletBinding()]
 param(
     [string]$Keystore = "$HOME\ScrollMeterSigning\scroll-meter.p12",
-    [string]$Notes
+    [string]$Notes,
+    [switch]$Publish
 )
 
 $ErrorActionPreference = "Stop"
+if ($Publish) {
+    . "$PSScriptRoot\publish-assets.ps1"
+    if (!(Get-Command gh -ErrorAction SilentlyContinue)) { throw "Install GitHub CLI and reopen PowerShell." }
+    gh auth status --hostname github.com
+    if ($LASTEXITCODE) { throw "Run gh auth login --hostname github.com first." }
+}
 if (!$PSBoundParameters.ContainsKey("Notes")) {
     $Notes = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "release-notes.txt"))
 }
@@ -45,7 +52,11 @@ function Write-ReleaseAssets([string]$OutputRoot, [string]$Signer, [string]$Chan
         fileSizeBytes = $apk.Length
     }
     [IO.File]::WriteAllText("$dest\update.json", ($release | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-    Write-Host "Upload ScrollMeter.apk and update.json from $dest to GitHub Release v$version"
+    if ($Publish) {
+        Publish-ReleaseAssets $dest
+    } else {
+        Write-Host "Prepared files in $dest. Run with -Publish to upload."
+    }
 }
 
 Push-Location "$PSScriptRoot\android"
@@ -65,6 +76,8 @@ try {
     $env:SCROLL_KEY_PASSWORD = $env:SCROLL_STORE_PASSWORD
     .\gradlew.bat --no-daemon "-Pkotlin.compiler.execution.strategy=in-process" :app:testReleaseUnitTest :app:assembleRelease
     if ($LASTEXITCODE) { throw "Build failed. Do not upload previously generated files." }
+    $env:SCROLL_STORE_PASSWORD = $null
+    $env:SCROLL_KEY_PASSWORD = $null
     Write-ReleaseAssets "$PWD\app\build\outputs" $signer $Notes
 } finally {
     $env:SCROLL_STORE_PASSWORD = $null

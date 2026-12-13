@@ -41,7 +41,8 @@ class ScrollMeterApp : Application() {
     internal val limitNotifier by lazy { LimitNotifier(this) }
     val preferences by lazy { Preferences(this, scope) }
     val stats by lazy {
-        val db = Room.databaseBuilder(this, ScrollMeterDatabase::class.java, "scroll_stats.db").build()
+        val db = Room.databaseBuilder(this, ScrollMeterDatabase::class.java, "scroll_stats.db")
+            .addMigrations(ScrollMeterDatabase.migration1To2).build()
         ScrollStatsRepository(db, scope).apply { selectDay(today.value.toString()) }
     }
     val status = MutableStateFlow(TrackingStatus())

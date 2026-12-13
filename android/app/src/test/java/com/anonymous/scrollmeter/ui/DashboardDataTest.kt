@@ -24,9 +24,27 @@ class DashboardDataTest {
     @Test fun milestonesUseOnlyRecordedCompletedDaysAndIncludeExactLimit() {
         val data = dashboardData(today, listOf(row(1, 10), row(2, 11), row(3, 0), row(7, 9), row(8, 3)),
             listOf(row(0, 1)), 10)
-        assertEquals(3, data.within)
-        assertEquals(2, data.recentWithin)
-        assertEquals(3, data.recorded)
+        assertEquals(1, data.within)
+        assertEquals(2, data.recorded)
+        assertEquals(22_000_000L, data.weeklyDistance)
+    }
+
+    @Test fun sundayStartsFreshAndEndsOnSaturday() {
+        val sunday = today.plusDays(1)
+        val data = dashboardData(sunday, listOf(row(0, 7)), listOf(row(-1, 2)), 10)
+        assertEquals(sunday, data.week.first())
+        assertEquals(sunday.plusDays(6), data.week.last())
+        assertEquals(mapOf(sunday to 2_000_000L), data.totals)
+        assertEquals(0, data.recorded)
+    }
+
+    @Test fun weekCrossesNewYearAndExcludesFutureDays() {
+        val data = dashboardData(today.minusDays(2), listOf(row(6, 4), row(5, 1), row(0, 8)),
+            listOf(row(2, 3)), 10)
+        assertEquals(LocalDate.of(2025, 12, 28), data.week.first())
+        assertEquals(today, data.week.last())
+        assertEquals(8_000_000L, data.weeklyDistance)
+        assertEquals(3, data.byApp.getValue("Instagram").size)
     }
 
     @Test fun emptyHistoryDoesNotCreateProgress() {
