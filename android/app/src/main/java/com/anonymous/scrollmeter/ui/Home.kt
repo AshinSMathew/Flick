@@ -3,7 +3,6 @@ package com.anonymous.scrollmeter.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,7 +11,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -27,14 +25,10 @@ import com.anonymous.scrollmeter.R
 import com.anonymous.scrollmeter.TrackingStatus
 import com.anonymous.scrollmeter.data.DailyScrollStats
 import com.anonymous.scrollmeter.data.Preferences
-import com.anonymous.scrollmeter.data.LimitScope
-import com.anonymous.scrollmeter.data.MICROMETRES_PER_METRE
 import com.anonymous.scrollmeter.data.Settings
 import com.anonymous.scrollmeter.formatDistance
-import com.anonymous.scrollmeter.tracking.supportedApps
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @Composable
 internal fun Home(
@@ -45,9 +39,6 @@ internal fun Home(
         dashboardData(today, rows, live, prefs.dailyLimitMetres)
     }
     var editing by rememberSaveable { mutableStateOf(false) }
-    val apps = supportedApps.filter { app ->
-        app.packageId in installed && (app.packageId in prefs.apps || app.name in data.byApp)
-    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
@@ -57,60 +48,24 @@ internal fun Home(
         Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(48.dp))
     }
 
-    val meter: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DistanceDial(data) { editing = true }
-            val ready = status.connected && prefs.tracking && prefs.apps.isNotEmpty()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (ready && !prefs.paused) MaterialTheme.colorScheme.secondary
-                    else MaterialTheme.colorScheme.outline, CircleShape))
-                Spacer(Modifier.width(8.dp))
-                Text(trackingLabel(prefs, enabled, status), Modifier.weight(1f), style = meterType.bodySmall)
-                TextButton(onClick = { if (ready) preferences.pause(!prefs.paused) else openSettings() }) {
-                    Glyph(when { !ready -> Mark.Settings; prefs.paused -> Mark.Play; else -> Mark.Pause })
-                    Spacer(Modifier.width(4.dp))
-                    Text(when { !ready -> "Set up"; prefs.paused -> "Resume"; else -> "Pause" })
-                }
-            }
-            if (status.limited) Body("This screen provides limited scroll data.")
-            if (status.overlayError) Body("Android couldn’t display the floating counter.")
-            Summary(data)
-        }
-    }
-    val chart: @Composable () -> Unit = {
-        Weekly(data, apps.map { it.name })
-        Insight(data)
-    }
-    val ranking: @Composable () -> Unit = {
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Section("Today by app") }
-                TextButton(onClick = openSettings) { Text("Manage") }
-            }
-            val listed = apps.filter { it.name in data.current || it.packageId in prefs.apps }
-            if (listed.isEmpty()) Body("Choose apps to start measuring.")
-            listed.sortedByDescending { data.current[it.name] ?: 0 }.forEach { app ->
-                val name = app.name
-                val distance = data.current[name] ?: 0
-                DistanceRow(name, distance, data.total)
-                val scope = LimitScope.entries.firstOrNull { it.packageId == app.packageId }
-                scope?.metres(prefs)?.let { metres ->
-                    Body(if (distance > metres * MICROMETRES_PER_METRE) "Exceeded the $metres m limit" else "Daily limit · $metres m")
-                }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DistanceDial(data) { editing = true }
+        val ready = status.connected && prefs.tracking && prefs.apps.isNotEmpty()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(if (ready && !prefs.paused) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.outline, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(trackingLabel(prefs, enabled, status), Modifier.weight(1f), style = meterType.bodySmall)
+            TextButton(onClick = { if (ready) preferences.pause(!prefs.paused) else openSettings() }) {
+                Glyph(when { !ready -> Mark.Settings; prefs.paused -> Mark.Play; else -> Mark.Pause })
+                Spacer(Modifier.width(4.dp))
+                Text(when { !ready -> "Set up"; prefs.paused -> "Resume"; else -> "Pause" })
             }
         }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = Arrangement.spacedBy(20.dp)
-        if (maxWidth >= 640.dp && LocalDensity.current.fontScale < 1.4f) {
-            Row(horizontalArrangement = gap) {
-                Column(Modifier.weight(1f), verticalArrangement = gap) { meter(); ranking() }
-                Column(Modifier.weight(1f), verticalArrangement = gap) { chart(); Milestones(data) { editing = true } }
-            }
-        } else {
-            Column(verticalArrangement = gap) { meter(); chart(); ranking(); Milestones(data) { editing = true } }
-        }
+        if (status.limited) Body("This screen provides limited scroll data.")
+        if (status.overlayError) Body("Android couldn’t display the floating counter.")
+        Summary(data)
     }
     if (editing) LimitDialog(prefs, preferences, installed) { editing = false }
 }
@@ -190,124 +145,6 @@ private fun Summary(data: DashboardData) {
                 Glyph(mark, c.secondary)
                 Text(value, style = meterType.titleSmall)
                 Text(label, style = meterType.labelSmall, color = c.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Weekly(data: DashboardData, apps: List<String>) {
-    val c = MaterialTheme.colorScheme
-    var chosen by rememberSaveable { mutableStateOf("All") }
-    val active = chosen.takeIf { it in apps } ?: "All"
-    val totals = if (active == "All") data.totals else data.byApp[active].orEmpty()
-    val peak = data.week.maxOf { totals[it] ?: 0L }.coerceAtLeast(1L)
-    var selected by rememberSaveable(data.today.toString()) { mutableIntStateOf(data.week.indexOf(data.today)) }
-    val day = data.week[selected]
-    Panel {
-        Section("Weekly distance")
-        if (apps.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).background(c.background, RoundedCornerShape(12.dp))
-                .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                (listOf("All") + apps).forEach { label ->
-                    val on = label == active
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) c.primary else Color.Transparent)
-                        .selectable(on, role = Role.Tab, onClick = { chosen = label })
-                        .heightIn(min = 40.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = meterType.labelMedium, color = if (on) c.onPrimary else c.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (day == data.today) "Today" else day.format(DateTimeFormatter.ofPattern("EEE, d MMM")),
-                Modifier.weight(1f), color = c.onSurfaceVariant, style = meterType.bodySmall)
-            Text(formatDistance(totals[day] ?: 0), style = meterType.titleMedium)
-        }
-        Row(Modifier.fillMaxWidth().drawBehind {
-            for (i in 0..3) {
-                val y = i * 96.dp.toPx() / 3
-                drawLine(c.outlineVariant, Offset(0f,y), Offset(size.width,y), 1f)
-            }
-        }) {
-            data.week.forEachIndexed { index, date ->
-                val distance = totals[date] ?: 0L
-                val current = index == selected
-                val label = date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
-                Column(Modifier.weight(1f).selectable(current, enabled = date <= data.today) { selected = index }.semantics {
-                    contentDescription = "$date, ${formatDistance(distance)}"
-                }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(96.dp), contentAlignment = Alignment.BottomCenter) {
-                        Box(Modifier.width(20.dp).height((96f * distance / peak).coerceAtLeast(2f).dp)
-                            .background(when {
-                                distance == 0L -> c.outline
-                                date == data.today -> c.primary
-                                current -> c.secondary
-                                else -> c.tertiary
-                            }, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(label, style = meterType.labelSmall, maxLines = 1,
-                        color = if (current) c.primary else c.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Insight(data: DashboardData) {
-    val c = MaterialTheme.colorScheme
-    val top = data.current.maxByOrNull { it.value }
-    val ratio = if (data.total == 0L) 0f else (top?.value ?: 0).toFloat() / data.total
-    Panel {
-        Section("Scroll patterns")
-        if (top == null || data.total == 0L) Body("Your most used app will appear after your first scroll.")
-        else {
-            Body("${top.key} accounts for ${(ratio * 100).toInt()}% of today’s distance.")
-            LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth(),
-                color = c.secondary, trackColor = c.surfaceVariant)
-            Body("About %.1f lengths of a 105 m football pitch in total.".format(data.total / 105_000_000.0))
-        }
-    }
-}
-
-@Composable
-private fun Milestones(data: DashboardData, edit: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Panel {
-        Section("Days within your limit")
-        Text("${data.within} of ${data.recorded} recorded days", style = meterType.headlineMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (day in data.week) {
-                val value = if (day < data.today) data.totals[day] ?: 0L else 0L
-                Box(Modifier.weight(1f).height(8.dp).background(when {
-                    value == 0L -> c.surfaceVariant
-                    value <= data.limit -> c.primary
-                    else -> c.outline
-                }, RoundedCornerShape(4.dp)))
-            }
-        }
-        Body("Only completed days with activity this week count.")
-        Button(onClick = edit, shape = RoundedCornerShape(12.dp)) {
-            Glyph(Mark.Target)
-            Spacer(Modifier.width(8.dp))
-            Text("Edit limits and alerts")
-        }
-    }
-    Panel {
-        Section("Milestones")
-        Body("Completed days within your limit this week.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1, 3, 5).forEach { days ->
-                val earned = data.within >= days
-                Column(Modifier.weight(1f).background(c.surfaceContainer, RoundedCornerShape(12.dp))
-                    .padding(vertical = 16.dp).semantics { stateDescription = if (earned) "Earned" else "Locked" },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Glyph(if (earned) Mark.Check else Mark.Lock, if (earned) c.primary else c.outline)
-                    Text(if (days == 1) "1 day" else "$days days", style = meterType.labelMedium,
-                        color = if (earned) c.onSurface else c.onSurfaceVariant)
-                }
             }
         }
     }

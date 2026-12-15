@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,19 +15,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.anonymous.scrollmeter.BuildConfig
 import com.anonymous.scrollmeter.R
 import com.anonymous.scrollmeter.TrackingStatus
 import com.anonymous.scrollmeter.data.Preferences
 import com.anonymous.scrollmeter.data.Settings
 import com.anonymous.scrollmeter.data.ThemeChoice
-import com.anonymous.scrollmeter.formatDistance
-import com.anonymous.scrollmeter.tracking.appName
-import com.anonymous.scrollmeter.tracking.supportedApps
-import java.text.NumberFormat
-import java.text.ParsePosition
 
 private const val disclosure = "Scroll Meter observes supported scrolling events and uses app identifiers and numerical scrolling metadata. It does not collect passwords, messages, captions, or other personal content. Statistics stay on this device. You can turn tracking off at any time. Scroll Meter is an activity tracker."
 
@@ -60,10 +52,7 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
             else -> {
                 Text("Choose apps to track", style = MaterialTheme.typography.headlineMedium)
                 Body("Select the installed apps you want Scroll Meter to measure.")
-                AppSelection(installed, selectedPackages.toSet()) { packageId, value ->
-                    val chosen = selectedPackages.toSet()
-                    selectedPackages = ArrayList(if (value) chosen + packageId else chosen - packageId)
-                }
+                AppSelection(installed, selectedPackages.toSet()) { selectedPackages = ArrayList(it) }
                 Button(onClick = { prefs.complete(selectedPackages.toSet().intersect(installed)) }) { Text("Finish setup") }
                 TextButton(onClick = { step = 1 }) { Text("Back") }
             }
@@ -83,10 +72,8 @@ internal fun SettingSection(icon: Mark, title: String) {
 internal fun SettingsScreen(
     updates: com.anonymous.scrollmeter.updates.Updates,
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
-    installed: Set<String>, accessibility: () -> Unit, clear: () -> Unit,
+    installed: Set<String>, accessibility: () -> Unit,
 ) {
-    var showDelete by rememberSaveable { mutableStateOf(false) }
-    var showCalibration by rememberSaveable { mutableStateOf(false) }
     var showDisclosure by rememberSaveable { mutableStateOf(false) }
     Panel {
         SettingSection(Mark.Widget, "Floating widget")
@@ -109,17 +96,7 @@ internal fun SettingsScreen(
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
-        AppSelection(installed, config.apps) { id, value -> prefs.select(id, value) }
-    }
-    Panel {
-        SettingSection(Mark.Ruler, "Measurement")
-        Body("Feeds use Android’s reported scroll movement. Confirmed page changes use an estimate of the usable screen height. Scroll Meter measures content travel.")
-        Body(config.calibration?.let { "Portrait calibration · %.1f cm".format(it) }
-            ?: "Automatic physical screen measurement")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showCalibration = true }) { Text("Calibrate") }
-            if (config.calibration != null) TextButton(onClick = { prefs.calibration(null) }) { Text("Use automatic") }
-        }
+        AppSelection(installed, config.apps) { prefs.select(it) }
     }
     Panel {
         SettingSection(Mark.Appearance, "Appearance")
@@ -135,68 +112,12 @@ internal fun SettingsScreen(
         }
     }
     UpdatePanel(updates)
-    Panel {
-        SettingSection(Mark.Lock, "Local data")
-        Body("Daily app distances stay on this device for the current week only. Each Sunday they roll into a single cumulative total. Scroll Meter works offline and excludes its records from backup. It connects to GitHub only to check for and download updates.")
-        TextButton(onClick = { showDelete = true }) { Text("Delete all statistics", color = MaterialTheme.colorScheme.error) }
-    }
-    if (BuildConfig.DEBUG) Panel {
-        SettingSection(Mark.Stats, "Diagnostics")
-        Detail("Service", if (status.connected) "Connected" else "Disconnected")
-        Detail("Foreground", status.foreground?.let(::appName) ?: "—")
-        Detail("Vertical travel", status.delta?.let { "$it px" } ?: "—")
-        Detail("Last page transition", status.page?.let { "${it.first} → ${it.second}" } ?: "—")
-        Detail("Method", status.method ?: "—")
-        Detail("Accepted / rejected", "${status.accepted} / ${status.rejected}")
-        Detail("Estimated usable height", status.height?.let(::formatDistance) ?: "—")
-        Detail("Overlay", if (status.overlayVisible) "Visible" else "Hidden")
-    }
-    if (showDelete) AlertDialog(
-        onDismissRequest = { showDelete = false }, title = { Text("Delete all statistics?") },
-        text = { Text("This permanently clears this week’s history and your total distance.") },
-        confirmButton = { TextButton(onClick = { showDelete = false; clear() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Cancel") } },
-    )
     if (showDisclosure) AlertDialog(
         onDismissRequest = { showDisclosure = false }, title = { Text("Accessibility access") },
         text = { Text(disclosure) },
         confirmButton = { TextButton(onClick = { showDisclosure = false; accessibility() }) { Text("Open settings") } },
         dismissButton = { TextButton(onClick = { showDisclosure = false }) { Text("Cancel") } },
     )
-    if (showCalibration) {
-        var value by rememberSaveable { mutableStateOf(config.calibration?.toString().orEmpty()) }
-        val input = value.trim()
-        val parsed = input.toDoubleOrNull() ?: ParsePosition(0).let { position ->
-            NumberFormat.getNumberInstance().apply { isGroupingUsed = false }.parse(input, position)
-                ?.takeIf { position.index == input.length }?.toDouble()
-        }
-        val valid = parsed != null && parsed in 4.0..40.0
-        AlertDialog(
-            onDismissRequest = { showCalibration = false }, title = { Text("Calibrate screen height") },
-            text = {
-                OutlinedTextField(value, { value = it }, singleLine = true,
-                    label = { Text("Usable portrait height in cm") },
-                    supportingText = { Text("Enter a value between 4 and 40 cm.") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            },
-            confirmButton = { TextButton(enabled = valid, onClick = { prefs.calibration(parsed); showCalibration = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { showCalibration = false }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun AppSelection(available: Set<String>, selected: Set<String>, change: (String, Boolean) -> Unit) {
-    if (available.isEmpty()) Body("No supported apps installed.")
-    supportedApps.forEach { app ->
-        if (app.packageId !in available) return@forEach
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(app.name, Modifier.weight(1f))
-            Switch(app.packageId in selected,
-                onCheckedChange = { change(app.packageId, it) },
-                modifier = Modifier.semantics { contentDescription = "Track ${app.name}" })
-        }
-    }
 }
 
 @Composable

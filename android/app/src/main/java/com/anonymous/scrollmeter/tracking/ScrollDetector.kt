@@ -18,6 +18,7 @@ data class ScrollSample(
     val pager: Boolean = false,
     val youtube: Boolean = false,
     val selected: Boolean = false,
+    val maxX: Int = -1,
 )
 
 data class Measurement(val pixels: Long, val page: Pair<Int, Int>? = null, val delta: Long? = null)
@@ -99,18 +100,38 @@ class ScrollDetector {
             it.window == sample.window && it.container == sample.container && sample.time - it.time <= 2_000
         }
         pixelBaseline = sample
+        // Infinite feeds can omit maxY or grow their scroll range as items load.
         val comparable = prior?.takeIf {
-            it.maxY > 0 && it.maxY == sample.maxY && it.count == sample.count &&
-                it.y in 0..it.maxY && sample.y in 0..sample.maxY
+            it.y >= 0 && sample.y >= 0 && (it.maxY <= 0 || it.y <= it.maxY) &&
+                (sample.maxY <= 0 || sample.y <= sample.maxY) &&
+                (it.count == sample.count || sample.count > it.count)
         }
         val dx = sample.dx?.takeUnless { it == -1 }?.toLong()
             ?: prior?.takeIf { it.x >= 0 && sample.x >= 0 }?.let { sample.x.toLong() - it.x } ?: 0
         val offset = comparable?.let { sample.y.toLong() - it.y }
-        val reported = sample.dy?.takeUnless { it == -1 }?.toLong()
-        val dy = reported ?: offset ?: return null
-        if (dy == 0L || abs(dx) >= abs(dy) || offset == 0L) return null
+        // A valid delta takes priority even if the view always reports scrollY = 0.
+        val reported = sample.dy?.takeUnless { it == -1 || it == 0 }?.toLong()
+        val dy = reported ?: offset?.takeIf { it != 0L }
+            ?: return estimateListTravel(prior, sample, viewport, dx)
+        if (abs(dx) >= abs(dy)) return null
         if (reported == null && (abs(dy) > viewport || (sample.y == 0 && abs(dy) > viewport / 4))) return null
         return abs(dy).takeIf { it <= viewport * 3L }?.let { Measurement(it, delta = dy) }
+    }
+
+    // Some lists report only the visible item range. Estimate an item height
+    // from that range, rejecting jumps, resizes and horizontal carousels.
+    private fun estimateListTravel(
+        prior: ScrollSample?, sample: ScrollSample, viewport: Int, dx: Long,
+    ): Measurement? {
+        if (prior == null || dx != 0L || sample.maxX > 0 || prior.maxX > 0) return null
+        if (sample.count != prior.count || sample.count <= 0 || sample.y != prior.y) return null
+        if (prior.from < 0 || sample.from < 0 || prior.to >= prior.count || sample.to >= sample.count) return null
+        val visible = sample.to - sample.from + 1
+        if (visible < 2 || prior.to - prior.from + 1 != visible) return null
+        val steps = sample.from - prior.from
+        if (steps == 0 || abs(steps) > visible) return null
+        val pixels = (viewport.toDouble() * steps / visible).roundToLong()
+        return if (pixels == 0L) null else Measurement(abs(pixels), delta = pixels)
     }
 
     private fun clearMotion() {

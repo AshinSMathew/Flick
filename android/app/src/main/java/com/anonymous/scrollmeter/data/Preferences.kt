@@ -1,10 +1,8 @@
 package com.anonymous.scrollmeter.data
 
 import android.content.Context
-import com.anonymous.scrollmeter.tracking.supportedPackages
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -31,7 +29,6 @@ data class Settings(
     val opacity: Float = 1f,
     val x: Float = 1f,
     val y: Float = 0.15f,
-    val calibration: Double? = null,
     val theme: ThemeChoice = ThemeChoice.Dark,
     val onboarding: Boolean = false,
     val paused: Boolean = false,
@@ -50,7 +47,6 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val opacity = floatPreferencesKey("opacity")
     private val x = floatPreferencesKey("x")
     private val y = floatPreferencesKey("y")
-    private val calibration = doublePreferencesKey("calibration")
     private val theme = stringPreferencesKey("theme")
     private val onboarding = booleanPreferencesKey("onboarding")
     private val limit = intPreferencesKey("daily_limit_metres")
@@ -71,13 +67,12 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
             context.store.data.map { values ->
                 Settings(
                     tracking = values[tracking] ?: defaults.tracking,
-                    apps = values[apps].orEmpty().intersect(supportedPackages),
+                    apps = values[apps].orEmpty(),
                     overlay = values[overlay] ?: defaults.overlay,
                     size = values[size] ?: defaults.size,
                     opacity = values[opacity] ?: defaults.opacity,
                     x = values[x] ?: defaults.x,
                     y = values[y] ?: defaults.y,
-                    calibration = values[calibration],
                     theme = ThemeChoice.entries.find { it.name == values[theme] } ?: defaults.theme,
                     onboarding = values[onboarding] ?: defaults.onboarding,
                     paused = values[paused] ?: defaults.paused,
@@ -125,7 +120,6 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         it[receipts] = (existing + sent.map { alert -> alert.receipt }).toSet()
     }
 
-    fun clearAlerts() = edit { it.remove(receipts) }
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }
     fun pause(value: Boolean) = edit { it[paused] = value }
     fun overlay(enabled: Boolean) = edit { it[overlay] = enabled }
@@ -135,14 +129,10 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         it[x] = horizontal
         it[y] = vertical
     }
-    fun calibration(cm: Double?) = edit {
-        if (cm == null) it.remove(calibration) else it[calibration] = cm
-    }
+
     fun theme(value: ThemeChoice) = edit { it[theme] = value.name }
-    fun select(packageId: String, enabled: Boolean) = edit {
-        val selected = it[apps].orEmpty()
-        it[apps] = if (enabled) selected + packageId else selected - packageId
-    }
+
+    fun select(packages: Set<String>) = edit { it[apps] = packages }
     fun complete(packages: Set<String>) = edit {
         it[apps] = packages
         it[onboarding] = true

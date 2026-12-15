@@ -73,11 +73,6 @@ class ScrollMeterApp : Application() {
         }
     }
 
-    fun clearStatistics() = scope.launch {
-        stats.clear().join()
-        if (!stats.error.value) preferences.clearAlerts()
-    }
-
     fun refreshDay() {
         val day = LocalDate.now()
         if (day != today.value) {

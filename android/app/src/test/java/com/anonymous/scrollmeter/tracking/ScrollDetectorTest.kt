@@ -87,6 +87,30 @@ class ScrollDetectorTest {
         assertNull(detector.acceptPixels(sample.copy(time = 600, y = 3200, window = 8, container = "ListView"), viewport))
     }
 
+    @Test fun fixedOffsetsDoNotSuppressExplicitTravel() {
+        val first = scroll(100, 120).copy(maxY = 9000)
+        assertEquals(120L, detector.acceptPixels(first, viewport)?.pixels)
+        assertEquals(90L, detector.acceptPixels(first.copy(time = 120, dy = -90), viewport)?.pixels)
+    }
+
+    @Test fun infiniteFeedsCanReportOffsetsWithoutDeltasOrStableMaximum() {
+        val first = scroll(100, 0).copy(y = 120, maxY = -1)
+        assertNull(detector.acceptPixels(first, viewport))
+        assertEquals(80L, detector.acceptPixels(first.copy(time = 120, y = 200), viewport)?.pixels)
+        assertEquals(60L, detector.acceptPixels(first.copy(time = 140, y = 260, maxY = 4000), viewport)?.pixels)
+    }
+
+    @Test fun listOnlyEventsEstimateTravelOnceAndIgnoreHorizontalOrJumpingRanges() {
+        val first = scroll(100, 0).copy(from = 1, to = 4, count = 50)
+        val next = first.copy(time = 200, from = 2, to = 5)
+        assertNull(detector.acceptPixels(first, viewport))
+        assertEquals(500L, detector.acceptPixels(next, viewport)?.pixels)
+        assertNull(detector.acceptPixels(next, viewport))
+        assertEquals(32L, detector.acceptPixels(first.copy(time = 300, dy = -32), viewport)?.pixels)
+        assertNull(detector.acceptPixels(next.copy(time = 400, from = 20, to = 23), viewport))
+        assertNull(detector.acceptPixels(next.copy(time = 500, from = 21, to = 24, maxX = 600), viewport))
+    }
+
     @Test fun duplicateEventsAreIgnored() {
         val sample = scroll(100, 950)
         assertEquals(950L, detector.acceptPixels(sample, viewport)?.pixels)
@@ -251,6 +275,6 @@ class ScrollDetectorTest {
         assertFalse(isPager("com.instagram.android", "ViewPager", 6000, 0))
         assertFalse(isPager("com.instagram.android", "ViewPager2", -1, -1))
         assertFalse(isPager("com.google.android.youtube", "RecyclerView", 0, 6000))
-        assertFalse(isPager("unknown", "VerticalViewPager", 0, -1))
+        assertTrue(isPager("unknown", "VerticalViewPager", 0, -1))
     }
 }

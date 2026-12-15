@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.anonymous.scrollmeter.formatDistance
-import com.anonymous.scrollmeter.tracking.supportedApps
+import com.anonymous.scrollmeter.tracking.appName
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -30,7 +30,7 @@ private val shortDate = DateTimeFormatter.ofPattern("d MMM")
 private val fullDay = DateTimeFormatter.ofPattern("EEEE, d MMM")
 private val initial = DateTimeFormatter.ofPattern("EEEEE")
 private val palette = listOf(Color(0xFF447CFF), Color(0xFF22B8CB), Color(0xFF4BCC81), Color(0xFFA1A8B6))
-private val colorsByApp = supportedApps.mapIndexed { index, app -> app.name to palette[index % palette.size] }.toMap()
+
 
 @Composable
 internal fun History(data: DashboardData, previous: Long) {
@@ -40,7 +40,13 @@ internal fun History(data: DashboardData, previous: Long) {
     val selected = week[index]
     val distance = data.totals[selected] ?: 0L
     val apps = data.byApp.keys.sortedByDescending { data.byApp.getValue(it).values.sum() }
-    fun color(name: String) = colorsByApp[name] ?: c.outline
+    val catalog = LocalCatalog.current
+    val colors = remember(apps) {
+        apps.mapIndexed { index, id ->
+            id to (palette.getOrNull(index) ?: Color.hsv((index * 137.508f) % 360f, 0.63f, 0.86f))
+        }.toMap()
+    }
+    fun color(id: String) = colors.getValue(id)
 
     Panel {
         Section("Total distance")
@@ -62,14 +68,17 @@ internal fun History(data: DashboardData, previous: Long) {
                 if (value > 0) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(10.dp).background(color(name), CircleShape))
-                        Text(name, Modifier.weight(1f), color = c.onSurfaceVariant)
+                        AppIcon(name)
+                        Column(Modifier.weight(1f)) {
+                            Text(catalog[name] ?: appName(name))
+                            Text(formatDistance(value), style = meterType.bodyMedium, color = c.onSurfaceVariant)
+                        }
                         val share = (100.0 * value / distance).roundToInt()
                         Text(if (share == 0) "<1%" else "$share%", style = meterType.titleMedium)
                     }
                 }
             }
         }
-        Body("Tap a day to see which apps contributed.")
     }
 }
 

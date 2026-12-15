@@ -1,7 +1,6 @@
 package com.anonymous.scrollmeter.ui
 
 import com.anonymous.scrollmeter.data.DailyScrollStats
-import com.anonymous.scrollmeter.tracking.appName
 import java.time.LocalDate
 import com.anonymous.scrollmeter.weekStart
 
@@ -30,9 +29,9 @@ internal fun dashboardData(
     val rows = saved.filter { it.date >= weekStart && it.date < date } + todayRows
     fun daily(data: List<DailyScrollStats>) = data.groupBy { LocalDate.parse(it.date) }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
-    val current = todayRows.groupBy { appName(it.packageId) }
+    val current = todayRows.groupBy { it.packageId }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
-    val byApp = rows.groupBy { appName(it.packageId) }
+    val byApp = rows.groupBy { it.packageId }
         .mapValues { (_, entries) -> daily(entries) }
     return DashboardData(today, current, daily(rows), week, byApp, limitMetres * 1_000_000L)
 }

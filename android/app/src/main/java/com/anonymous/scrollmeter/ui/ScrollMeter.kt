@@ -1,6 +1,5 @@
 package com.anonymous.scrollmeter.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -12,16 +11,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anonymous.scrollmeter.ScrollMeterApp
 import com.anonymous.scrollmeter.data.ThemeChoice
-import com.anonymous.scrollmeter.formatDistance
-import com.anonymous.scrollmeter.tracking.supportedApps
 import kotlinx.coroutines.flow.StateFlow
 
 private val darkColors = darkColorScheme(
@@ -55,12 +49,9 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
     val today by app.today.collectAsStateWithLifecycle()
     val rows by app.stats.rows.collectAsStateWithLifecycle()
     val live by app.stats.todayRows.collectAsStateWithLifecycle()
-    fun installedPackages() = supportedApps.filter { it.installed(app.packageManager) }.map { it.packageId }.toSet()
-    var installed by remember { mutableStateOf(installedPackages()) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(app) {
-        installed = installedPackages()
-        onPauseOrDispose { }
-    }
+    val loaded = rememberCatalog()
+    val catalog = loaded.orEmpty()
+    val installed = catalog.keys
     val config = settings?.let { it.copy(apps = it.apps.intersect(installed)) }
     val dark = when (config?.theme) {
         ThemeChoice.Dark -> true
@@ -80,48 +71,48 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
     MaterialTheme(colorScheme = if (dark) darkColors else lightColors, typography = meterType,
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp))) {
-        UpdateDialog(app.updates)
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (config?.onboarding == true) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                        tabs.forEachIndexed { index, (title, icon) ->
-                            NavigationBarItem(
-                                selected = index == tab, onClick = { tab = index },
-                                icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = Color.Transparent,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ),
-                                label = { Text(title) },
-                            )
+        CompositionLocalProvider(LocalCatalog provides catalog) {
+            UpdateDialog(app.updates)
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    if (config?.onboarding == true) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                            tabs.forEachIndexed { index, (title, icon) ->
+                                NavigationBarItem(
+                                    selected = index == tab, onClick = { tab = index },
+                                    icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    label = { Text(title) },
+                                )
+                            }
                         }
                     }
-                }
-            },
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-                if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
-                if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
-                when {
-                    config == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
-                    !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
-                    else -> key(tab) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                            if (tab != 0) Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                            when (tab) {
-                                0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
-                                1 -> {
-                                    val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
-                                    History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
-                                }
-                                2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility) {
-                                    app.clearStatistics()
+                },
+            ) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+                    if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
+                    if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
+                    when {
+                        config == null || loaded == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
+                        !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
+                        else -> key(tab) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                if (tab != 0) Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                                when (tab) {
+                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
+                                    1 -> {
+                                        val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
+                                        History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
+                                    }
+                                    2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility)
                                 }
                             }
                         }
@@ -151,26 +142,4 @@ internal fun Detail(label: String, value: String) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(value, style = MaterialTheme.typography.labelLarge)
     }
-}
-
-@Composable
-internal fun DistanceRow(label: String, value: Long, total: Long) {
-    val pm = LocalContext.current.packageManager
-    val icon = remember(pm, label) {
-        val id = supportedApps.firstOrNull { it.name == label }?.packageId
-        try {
-            id?.let { pm.getApplicationIcon(it).toBitmap(96, 96).asImageBitmap() }
-        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
-            null
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Image(icon, contentDescription = null, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-        }
-        Detail(label, formatDistance(value))
-    }
-    LinearProgressIndicator(progress = { if (total == 0L) 0f else value.toFloat() / total },
-        modifier = Modifier.fillMaxWidth().height(4.dp), trackColor = MaterialTheme.colorScheme.surfaceVariant)
 }

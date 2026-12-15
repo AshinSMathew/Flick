@@ -111,8 +111,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         val previous = prefs
         prefs = settings
         if (previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
-            previous?.apps != settings?.apps ||
-            previous?.calibration != settings?.calibration
+            previous?.apps != settings?.apps
         ) {
             resetSwipe()
             rejectedInContext = 0
@@ -147,8 +146,8 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
                 return
             }
             windowEventTime = event.eventTime
-            awaitFirstWindow = id == "com.android.systemui"
-            changeWindow(id.takeIf { it in supportedPackages }, event.windowId, className)
+            awaitFirstWindow = prefs == null || id == "com.android.systemui"
+            changeWindow(id.takeIf { it in prefs?.apps.orEmpty() }, event.windowId, className)
             render()
             return
         }
@@ -158,7 +157,7 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             if (!pager || event.currentItemIndex < 0) return
         } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
-        if (id !in supportedPackages || id !in settings.apps || !settings.onboarding) return
+        if (id !in settings.apps || !settings.onboarding) return
         // Returning from the shade can replace the app window without a
         // corresponding window-state event. Only a selected app can recover it.
         if (awaitFirstWindow || (foreground == id && window != event.windowId)) {
@@ -180,11 +179,12 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             pager = pager,
             youtube = id == YOUTUBE,
             selected = selected,
+            maxX = event.maxScrollX,
         )
         when (detector.route(sample, settling = settleJob?.isActive == true)) {
             ScrollRoute.Ignore -> return
             ScrollRoute.Pixels -> {
-                recordMeasurement(id, settings, sample, detector.acceptPixels(sample, display.frame.height()))
+                recordMeasurement(id, sample, detector.acceptPixels(sample, display.frame.height()))
                 return
             }
             ScrollRoute.Swipe -> if (!detector.observe(sample)) return
@@ -193,14 +193,14 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         val completed = detector.takeCompletedShort(display.frame.height())
         if (completed != null) {
             settleJob = null
-            recordMeasurement(id, settings, sample, completed)
+            recordMeasurement(id, sample, completed)
             return
         }
         settleJob = scope?.launch {
             delay(SETTLE_DELAY_MS)
             if (eligibleScreen() && canMeasure(settings.tracking, settings.paused,
                     foreground, window, id, sample.window)) {
-                recordMeasurement(id, settings, sample, detector.settle(display.frame.height()))
+                recordMeasurement(id, sample, detector.settle(display.frame.height()))
             }
         }
     }
@@ -219,22 +219,32 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var lastLabel: Pair<String, String>? = null
+
+    private fun overlayLabel(id: String): String {
+        lastLabel?.takeIf { it.first == id }?.let { return it.second }
+        val label = runCatching {
+            packageManager.getApplicationInfo(id, 0).loadLabel(packageManager).toString()
+        }.getOrDefault(appName(id))
+        lastLabel = id to label
+        return label
+    }
+
     private fun resetSwipe() {
         settleJob?.cancel()
         settleJob = null
         detector.reset()
     }
 
-    private fun recordMeasurement(id: String, settings: Settings, sample: ScrollSample, measurement: Measurement?) {
+    private fun recordMeasurement(id: String, sample: ScrollSample, measurement: Measurement?) {
         val viewport = display.frame.height()
-        val calibration = settings.calibration.takeUnless { display.landscape }
-        val um = measurement?.let { toMicrometres(it.pixels, viewport, display.ydpi, calibration) }
+        val um = measurement?.let { toMicrometres(it.pixels, viewport, display.ydpi, null) }
         val status = app.status.value
         if (measurement == null || um == null || um <= 0) {
             rejectedInContext++
             app.status.value = status.copy(rejected = status.rejected + 1,
                 limited = rejectedInContext >= 8 && !acceptedInContext ||
-                    toMicrometres(viewport.toLong(), viewport, display.ydpi, calibration) == null)
+                    toMicrometres(viewport.toLong(), viewport, display.ydpi, null) == null)
             return
         }
         rejectedInContext = 0
@@ -258,11 +268,11 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
             failedOverlay = false
             if (id != null) app.status.value = app.status.value.copy(limited = false)
         }
-        // Keep the broader event stream only for YouTube or initial discovery.
+        // Some feeds emit scroll events only from views excluded from the default stream.
         if (foreground != id || awaitFirstWindow || id == null) {
             val info = serviceInfo
             val flag = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-            val flags = if (id == YOUTUBE || (awaitFirstWindow && YOUTUBE in prefs?.apps.orEmpty()))
+            val flags = if (id != null || awaitFirstWindow)
                 info.flags or flag else info.flags and flag.inv()
             if (flags != info.flags) {
                 info.flags = flags
@@ -283,14 +293,13 @@ class ScrollMeterAccessibilityService : AccessibilityService() {
         val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() }
         val controller = widget ?: return
         if (id != null && settings != null && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
-            failedOverlay = !controller.render(settings, display.frame, appName(id),
-                rows.sumOf { it.total }, rows.filter { appName(it.packageId) == appName(id) }.sumOf { it.total })
+            failedOverlay = !controller.render(settings, display.frame, overlayLabel(id),
+                rows.sumOf { it.total }, rows.filter { it.packageId == id }.sumOf { it.total })
             if (failedOverlay) scheduleOverlayCheck()
         } else controller.remove()
-        val calibration = settings?.calibration.takeUnless { display.landscape }
         val viewport = display.frame.height()
         app.status.value = app.status.value.copy(foreground = id, overlayVisible = controller.visible,
-            overlayError = failedOverlay, height = toMicrometres(viewport.toLong(), viewport, display.ydpi, calibration))
+            overlayError = failedOverlay, height = toMicrometres(viewport.toLong(), viewport, display.ydpi, null))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

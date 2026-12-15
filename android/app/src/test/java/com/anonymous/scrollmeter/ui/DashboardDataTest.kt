@@ -14,11 +14,11 @@ class DashboardDataTest {
         val data = dashboardData(today, listOf(row(0, 6), row(6, 5), row(7, 1)),
             listOf(row(0, 7), row(0, 2, "com.google.android.youtube")), 10)
         assertEquals(9_000_000L, data.total)
-        assertEquals(7_000_000L, data.current["Instagram"])
-        assertEquals(2_000_000L, data.byApp["YouTube"]?.get(today))
+        assertEquals(7_000_000L, data.current["com.instagram.android"])
+        assertEquals(2_000_000L, data.byApp["com.google.android.youtube"]?.get(today))
         assertEquals(7, data.week.size)
         assertEquals(today.minusDays(6), data.week.first())
-        assertEquals(2, data.byApp["Instagram"]?.size)
+        assertEquals(2, data.byApp["com.instagram.android"]?.size)
     }
 
     @Test fun milestonesUseOnlyRecordedCompletedDaysAndIncludeExactLimit() {
@@ -44,7 +44,15 @@ class DashboardDataTest {
         assertEquals(LocalDate.of(2025, 12, 28), data.week.first())
         assertEquals(today, data.week.last())
         assertEquals(8_000_000L, data.weeklyDistance)
-        assertEquals(3, data.byApp.getValue("Instagram").size)
+        assertEquals(3, data.byApp.getValue("com.instagram.android").size)
+    }
+
+    @Test fun selectedPackagesOutsideOriginalListKeepSeparateTotals() {
+        val data = dashboardData(today, listOf(row(1, 4, "example.reader")),
+            listOf(row(0, 3, "example.reader"), row(0, 2, "example.browser")), 100)
+        assertEquals(5_000_000L, data.total)
+        assertEquals(7_000_000L, data.byApp.getValue("example.reader").values.sum())
+        assertEquals(2_000_000L, data.byApp.getValue("example.browser")[today])
     }
 
     @Test fun emptyHistoryDoesNotCreateProgress() {

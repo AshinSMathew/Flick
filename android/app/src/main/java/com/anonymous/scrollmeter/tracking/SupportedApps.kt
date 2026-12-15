@@ -34,7 +34,7 @@ private val youtubePagers = setOf("ShortsViewPager", "ShortsPager", "ReelViewPag
 private val shortsScreens = setOf("ReelWatchActivity", "ShortsActivity")
 
 internal fun isPager(packageId: String, className: String, maxX: Int, maxY: Int, pane: String? = null): Boolean {
-    if (packageId !in supportedPackages || maxX > 0) return false
+    if (maxX > 0) return false
     val name = className.substringAfterLast('.').substringAfterLast('$')
     if (name in verticalPagers) return true
     if (packageId == YOUTUBE && pane?.substringAfterLast('.') in shortsScreens &&

@@ -60,8 +60,6 @@ interface ScrollStatsDao {
     @Query("DELETE FROM DailyScrollStats WHERE date < :start OR date >= :end")
     suspend fun prune(start: String, end: String)
 
-    @Query("DELETE FROM DailyScrollStats")
-    suspend fun clear()
 }
 
 @Database(entities = [DailyScrollStats::class, PreviousDistance::class], version = 2, exportSchema = false)
@@ -177,28 +175,6 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
         }
     }
 
-    fun clear() = scope.launch {
-        mutex.withLock {
-            val before = pending.toMap()
-            pending.clear()
-            try {
-                db.withTransaction {
-                    dao.clear()
-                    dao.savePrevious(PreviousDistance(total = 0))
-                }
-                committed.clear()
-                previousDistance.value = 0L
-                rows.value = emptyList()
-                publishToday()
-                error.value = false
-            } catch (failure: SQLiteException) {
-                for ((key, row) in before) pending[key] = pending[key]?.add(row) ?: row
-                publishToday()
-                Log.e("ScrollMeter", "Unable to delete scroll statistics", failure)
-                error.value = true
-            }
-        }
-    }
 
     private fun publishToday() {
         val today = committed.values.filter { it.date == visibleDay }.associateBy { it.packageId }.toMutableMap()
