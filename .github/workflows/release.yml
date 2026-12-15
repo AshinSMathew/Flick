@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scrollmeter-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate tag and calculate Android version
+        id: version
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            function parts(version) {
+              if (!/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(version)) {
+                throw Error('Use a release tag like v1.0.2')
+              }
+              return version.split('.').map(Number)
+            }
+
+            const repo = context.repo
+            const api = github.rest.repos
+            const version = context.ref.replace(/^refs\/tags\/v/, '')
+            const next = parts(version)
+            // The last local release configuration used build 6.
+            let code = 7
+            let latest
+            try {
+              latest = (await api.getLatestRelease(repo)).data
+            } catch (err) {
+              if (err.status !== 404 || (await api.listReleases({ ...repo, per_page: 1 })).data.length) throw err
+            }
+            if (latest) {
+              const asset = latest.assets.find(a => a.name === 'update.json')
+              if (!asset) throw Error('Latest release is missing update.json')
+              const response = await api.getReleaseAsset({
+                ...repo, asset_id: asset.id, headers: { accept: 'application/octet-stream' },
+              })
+              const current = JSON.parse(Buffer.from(response.data).toString('utf8'))
+              if (latest.tag_name !== 'v' + current.versionName ||
+                  !Number.isSafeInteger(current.versionCode) || current.versionCode < 1) {
+                throw Error('Invalid version in the latest update.json')
+              }
+              const previous = parts(current.versionName)
+              const difference = next.map((n, i) => n - previous[i]).find(n => n !== 0)
+              if (!(difference > 0)) throw Error('Choose a version newer than ' + latest.tag_name)
+              code = Math.max(code, current.versionCode + 1)
+            }
+            if (code > 2100000000) throw Error('Android version code limit reached')
+            core.setOutput('version', version)
+            core.setOutput('code', code)
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Test and build release APK
+        working-directory: android
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          bash ./gradlew --no-daemon -PreleaseVersion="$VERSION" -PreleaseCode="$CODE" \
+            :app:testReleaseUnitTest :app:assembleRelease
+
+      - name: Sign and verify APK
+        env:
+          KEYSTORE: ${{ secrets.SCROLL_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SCROLL_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE:?Set SCROLL_KEYSTORE_BASE64 in Actions secrets}"
+          : "${STORE_PASSWORD:?Set SCROLL_STORE_PASSWORD in Actions secrets}"
+          umask 077
+          key="$RUNNER_TEMP/scroll-meter.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          unset KEYSTORE
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias scrollmeter \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out ScrollMeter.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          unset STORE_PASSWORD
+          "$signer" verify --print-certs ScrollMeter.apk
+
+      - name: Upload both files and publish release
+        uses: actions/github-script@v8
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('node:fs')
+            const { createHash } = require('node:crypto')
+
+            const repo = context.repo
+            const api = github.rest.repos
+            const tag = 'v' + process.env.VERSION
+            const metadata = JSON.parse(fs.readFileSync('android/app/build/outputs/apk/release/output-metadata.json', 'utf8'))
+            const [entry] = metadata.elements
+            if (context.ref !== 'refs/tags/' + tag || metadata.applicationId !== 'com.anonymous.scrollmeter' ||
+                metadata.variantName !== 'release' || metadata.elements.length !== 1 ||
+                entry.versionName !== process.env.VERSION || entry.versionCode !== Number(process.env.CODE) ||
+                entry.outputFile !== 'app-release-unsigned.apk') throw Error('Unexpected Android build metadata')
+            const apk = fs.readFileSync('ScrollMeter.apk')
+            if (!apk.length || apk.length > 256 * 1024 * 1024) throw Error('Invalid APK size')
+            const digest = data => createHash('sha256').update(data).digest('hex')
+            const { data: generated } = await api.generateReleaseNotes({ ...repo, tag_name: tag })
+            const changelog = generated.body.trim() || 'ScrollMeter ' + tag
+            const update = {
+              versionCode: entry.versionCode, versionName: entry.versionName,
+              apkUrl: 'https://github.com/' + repo.owner + '/' + repo.repo + '/releases/download/' + tag + '/ScrollMeter.apk',
+              sha256: digest(apk), changelog: changelog.slice(0, 4000), fileSizeBytes: apk.length,
+            }
+            // Keep the previous latest release live until both uploads are verified.
+            const { data: draft } = await api.createRelease({
+              ...repo, tag_name: tag, name: tag, draft: true, body: changelog,
+            })
+            const target = { ...repo, release_id: draft.id }
+            try {
+              for (const [name, data] of [['ScrollMeter.apk', apk], ['update.json', Buffer.from(JSON.stringify(update, null, 2))]]) {
+                const { data: asset } = await api.uploadReleaseAsset({ ...target, name, data })
+                if (asset.size !== data.length || asset.digest !== 'sha256:' + digest(data)) {
+                  throw Error('Upload verification failed for ' + name)
+                }
+              }
+            } catch (err) {
+              await api.deleteRelease(target)
+              throw err
+            }
+            await api.updateRelease({ ...target, draft: false, make_latest: 'true' })

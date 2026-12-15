@@ -15,8 +15,8 @@ android {
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.1"
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 6
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.0.1")
         val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
             .getOrElse("https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/update.json")
         val uri = URI(endpoint)
@@ -34,7 +34,9 @@ android {
         keyPassword = System.getenv("SCROLL_KEY_PASSWORD")
         require(storeFile?.name != "debug.keystore")
     }
-    buildTypes.getByName("release") { signingConfig = releaseKey }
+    if (releaseKey.storeFile != null) {
+        buildTypes.getByName("release") { signingConfig = releaseKey }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
