@@ -59,7 +59,7 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
         else -> isSystemInDarkTheme()
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf("Home" to Mark.Home, "History" to Mark.Stats, "Settings" to Mark.Settings)
+    val tabs = listOf("Home" to Mark.Home, "History" to Mark.Stats, "Circle" to Mark.Friends, "Settings" to Mark.Settings)
     val view = androidx.compose.ui.platform.LocalView.current
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window
@@ -105,14 +105,15 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                         else -> key(tab) {
                             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                if (tab != 0) Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                                if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                                 when (tab) {
-                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 2 }
+                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 3 }
                                     1 -> {
                                         val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
                                         History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
                                     }
-                                    2 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility)
+                                    2 -> CirclePage(app.circle, today)
+                                    3 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility)
                                 }
                             }
                         }

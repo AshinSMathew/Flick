@@ -22,7 +22,7 @@ import com.anonymous.scrollmeter.data.Preferences
 import com.anonymous.scrollmeter.data.Settings
 import com.anonymous.scrollmeter.data.ThemeChoice
 
-private const val disclosure = "Scroll Meter observes supported scrolling events and uses app identifiers and numerical scrolling metadata. It does not collect passwords, messages, captions, or other personal content. Statistics stay on this device. You can turn tracking off at any time. Scroll Meter is an activity tracker."
+private const val disclosure = "Scroll Meter observes supported scrolling events and uses app identifiers and numerical scrolling metadata. It does not collect passwords, messages, captions, or other personal content. Per-app statistics stay on this device. Friend Circle optionally shares daily totals. You can turn tracking off at any time. Scroll Meter is an activity tracker."
 
 @Composable
 internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boolean, open: () -> Unit, prefs: Preferences) {

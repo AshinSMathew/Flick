@@ -37,7 +37,7 @@ internal val meterType = Typography(
     labelSmall = face(11, 16, weight = 500),
 )
 
-internal enum class Mark { Home, Stats, Settings, Pause, Play, Arrow, Ruler, Apps, Calendar, Lock, Check, Target, Appearance, Download, Widget }
+internal enum class Mark { Home, Stats, Friends, Settings, Pause, Play, Arrow, Ruler, Apps, Calendar, Lock, Check, Target, Appearance, Download, Widget }
 
 @Composable
 internal fun Glyph(mark: Mark, color: Color = LocalContentColor.current, modifier: Modifier = Modifier.size(20.dp)) {
@@ -49,6 +49,10 @@ internal fun Glyph(mark: Mark, color: Color = LocalContentColor.current, modifie
             fun ring(radius: Float) = drawCircle(color, radius, Offset(12f,12f), style = stroke)
             fun path(block: Path.() -> Unit) = drawPath(Path().apply(block), color, style = stroke)
             when (mark) {
+                Mark.Friends -> for (x in listOf(7f, 17f)) {
+                    drawCircle(color, 3f, Offset(x, 8f), style = stroke)
+                    path { moveTo(x-5, 19f); cubicTo(x-5, 12f, x+5, 12f, x+5, 19f) }
+                }
                 Mark.Appearance -> {
                     ring(9f)
                     drawArc(color, 90f, 180f, true, Offset(3f, 3f), androidx.compose.ui.geometry.Size(18f, 18f))

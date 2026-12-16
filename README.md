@@ -45,12 +45,35 @@ On Windows, use `.\gradlew.bat installDebug` for the install step.
 
 Tap the ring on **Home** to set a daily limit. Manage apps and the floating widget in **Settings**.
 
+## Friend Circle
+
+Open **Circle**, choose a username and create a circle or join with a six-digit code. Anyone with the code can join. Compare the last seven completed days, shortest distance first.
+
+Your first total covers the full day you join. Uploads are scheduled for local midnight. Android or a lost connection may delay them. Leave the circle before uninstalling to delete your membership and shared totals.
+
+<details>
+<summary>Enable Friend Circle in your own build</summary>
+
+1. Run [the migration](supabase/migrations/202612160001_friend_circle.sql) once in the Supabase SQL Editor.
+2. Add these values to `android/local.properties` (ignored by Git) and rebuild. Keep any existing SDK settings. Local values take precedence over Gradle properties.
+
+```properties
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+For GitHub releases, set the same two repository Actions variables. Use only the publishable key. Without these values the app works offline with Circle disabled.
+
+</details>
+
 ## How measurement works
 
 Scroll Meter uses numerical scroll events from Android to estimate how far content moves across the screen. For supported full-screen feeds, a completed page change counts as approximately one usable screen height. Results depend on the events each app provides.
 
 ## Privacy
 
-Tracking works offline without an account. Statistics and preferences stay on your device and are excluded from Android backups. Scroll Meter does not read screen contents or send scrolling data to GitHub.
+Tracking works offline without an account. Per-app statistics and preferences stay on your device and are excluded from Android backups. Scroll Meter does not read screen contents.
 
-The app connects to GitHub only to check for updates and download APKs. GitHub receives your IP address.
+Friend Circle is optional. Supabase stores your username, membership ID, circle code, join date, a hash of a random device key and dated daily totals. A temporary hashed network identifier limits invite attempts. There is no account recovery after clearing app data.
+
+The app connects to GitHub to check for updates and download APKs. GitHub receives your IP address.

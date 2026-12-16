@@ -36,13 +36,14 @@ data class TrackingStatus(
 )
 
 class ScrollMeterApp : Application() {
+    internal val circle by lazy { FriendCircle(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val updates by lazy { com.anonymous.scrollmeter.updates.Updates(this, scope) }
     internal val limitNotifier by lazy { LimitNotifier(this) }
     val preferences by lazy { Preferences(this, scope) }
     val stats by lazy {
         val db = Room.databaseBuilder(this, ScrollMeterDatabase::class.java, "scroll_stats.db")
-            .addMigrations(ScrollMeterDatabase.migration1To2).build()
+            .addMigrations(ScrollMeterDatabase.migration1To2, ScrollMeterDatabase.migration2To3).build()
         ScrollStatsRepository(db, scope).apply { selectDay(today.value.toString()) }
     }
     val status = MutableStateFlow(TrackingStatus())
@@ -51,10 +52,12 @@ class ScrollMeterApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        circle.schedule()
         scope.launch { limitNotifier.monitor() }
         listen(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 refreshDay()
+                if (intent.action != Intent.ACTION_SCREEN_ON) circle.schedule(reset = true)
                 scheduleMidnight()
             }
         }, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
@@ -78,6 +81,7 @@ class ScrollMeterApp : Application() {
         if (day != today.value) {
             today.value = day
             stats.selectDay(day.toString())
+            circle.schedule(reset = true)
         }
     }
 }

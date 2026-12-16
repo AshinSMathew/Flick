@@ -36,8 +36,20 @@ data class DailyScrollStats(
 @Entity
 data class PreviousDistance(@PrimaryKey val id: Int = 1, val total: Long)
 
+@Entity
+data class ClosedDay(@PrimaryKey val date: String, val total: Long)
+
 @Dao
 interface ScrollStatsDao {
+    @Query("SELECT total FROM ClosedDay WHERE date = :day")
+    suspend fun archived(day: String): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun archive(day: ClosedDay)
+
+    @Query("DELETE FROM ClosedDay WHERE date < :cutoff")
+    suspend fun trimArchive(cutoff: String)
+
     @Query("SELECT * FROM DailyScrollStats")
     suspend fun all(): List<DailyScrollStats>
 
@@ -62,9 +74,14 @@ interface ScrollStatsDao {
 
 }
 
-@Database(entities = [DailyScrollStats::class, PreviousDistance::class], version = 2, exportSchema = false)
+@Database(entities = [DailyScrollStats::class, PreviousDistance::class, ClosedDay::class], version = 3, exportSchema = false)
 abstract class ScrollMeterDatabase : RoomDatabase() {
     companion object {
+        val migration2To3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE ClosedDay (date TEXT NOT NULL PRIMARY KEY, total INTEGER NOT NULL)")
+            }
+        }
         val migration1To2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE PreviousDistance (id INTEGER NOT NULL PRIMARY KEY, total INTEGER NOT NULL)")
@@ -125,6 +142,16 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
 
     fun flushSoon() { scope.launch { flush() } }
 
+    internal suspend fun completedTotal(day: LocalDate): Long {
+        require(day < LocalDate.now())
+        flush()
+        check(!error.value)
+        return db.withTransaction {
+            (dao.archived(day.toString()) ?: 0L) +
+                dao.all().filter { it.date == day.toString() }.sumOf { it.total }
+        }
+    }
+
     internal suspend fun flush() = mutex.withLock {
         try {
             val start = LocalDate.now().weekStart()
@@ -144,6 +171,13 @@ class ScrollStatsRepository(private val db: ScrollMeterDatabase, private val sco
                     if (refresh) {
                         val (week, expired) = dao.all().partition { it.date >= from && it.date < until }
                         val previous = (dao.previous() ?: 0L) + expired.sumOf { it.total }
+                        val cutoff = LocalDate.now().minusDays(7).toString()
+                        dao.trimArchive(cutoff)
+                        for ((date, rows) in expired.groupBy { it.date }) {
+                            if (date >= cutoff && date < from) {
+                                dao.archive(ClosedDay(date, (dao.archived(date) ?: 0L) + rows.sumOf { it.total }))
+                            }
+                        }
                         if (expired.isNotEmpty()) {
                             dao.savePrevious(PreviousDistance(total = previous))
                             dao.prune(from, until)

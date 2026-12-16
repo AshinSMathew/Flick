@@ -1,10 +1,16 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
     kotlin("android")
     kotlin("plugin.compose")
     id("com.google.devtools.ksp")
+}
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
 }
 
 android {
@@ -22,6 +28,16 @@ android {
         val uri = URI(endpoint)
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null)
         buildConfigField("String", "UPDATE_URL", "\"$endpoint\"")
+        for (key in listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")) {
+            val value = (localProperties.getProperty(key) ?: providers.gradleProperty(key).orNull).orEmpty().trim()
+            if (key == "SUPABASE_PUBLISHABLE_KEY") {
+                require(value.isEmpty() || value.startsWith("sb_publishable_")) {
+                    "Use a Supabase publishable key beginning with sb_publishable_"
+                }
+            }
+            require(value.none { it == '"' || it == '\\' || it.isISOControl() })
+            buildConfigField("String", key, "\"$value\"")
+        }
     }
 
     if (file("debug.keystore").exists()) {
@@ -53,6 +69,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.0")
