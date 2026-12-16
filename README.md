@@ -19,15 +19,31 @@ Scroll Meter estimates how far you scroll in the apps you choose. A draggable co
   <em>Simulated demonstration with example distances.</em>
 </p>
 
-## Getting started
+## Install the APK
 
 1. [Download the latest APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) and open it on your Android device.
-2. If Android prompts you, allow your browser or file manager to install apps from this source.
-3. Open Scroll Meter and follow the setup instructions to enable its accessibility service.
-4. Tap **Add apps to track**, search for apps, select them and tap **Save**. You can change your choices under **Settings → Tracking**. The picker lists apps Android makes available in your launcher, excluding Scroll Meter.
-5. Tap the distance ring on **Home** to set an overall daily limit. Individual limits are available for Instagram, YouTube, Facebook and Facebook Lite. Allow notifications if you want alerts.
+2. Tap **Install**, then open Scroll Meter.
 
-Use **Settings → Floating widget** to show or hide the counter. Drag it to reposition it over a supported app.
+## Clone and run from source
+
+You'll need Git, JDK 17 and Android SDK 35 with `adb` on your PATH. Start an emulator or connect a phone with USB debugging enabled.
+
+```sh
+git clone https://github.com/AshinSMathew/ScrollMeter.git
+cd ScrollMeter/android
+sh gradlew installDebug
+adb shell am start -n com.anonymous.scrollmeter/.MainActivity
+```
+
+On Windows, use `.\gradlew.bat installDebug` for the install step.
+
+## Start tracking
+
+1. Follow the setup prompts to enable Scroll Meter’s accessibility service.
+2. Tap **Add apps to track**, choose your apps and tap **Save**.
+3. Scroll in a selected app to see the floating counter. Drag it to move it.
+
+Tap the ring on **Home** to set a daily limit. Manage apps and the floating widget in **Settings**.
 
 ## How measurement works
 
