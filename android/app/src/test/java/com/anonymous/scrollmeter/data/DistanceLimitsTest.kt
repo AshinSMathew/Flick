@@ -11,7 +11,7 @@ import java.time.LocalDate
 class DistanceLimitsTest {
     private val day = LocalDate.of(2026, 12, 31)
     private val enabled = Settings(onboarding = true, apps = setOf(INSTAGRAM, YOUTUBE),
-        dailyLimitMetres = 100, appLimits = mapOf(LimitScope.Instagram to 60, LimitScope.YouTube to 40), limitAlerts = true)
+        dailyLimitMetres = 100, appLimits = mapOf(LimitScope.Instagram to 60, LimitScope.YouTube to 40))
 
     private fun row(id: String, metres: Int, extra: Long = 0L, date: LocalDate = day): DailyScrollStats {
         val amount = metres * MICROMETRES_PER_METRE + extra
@@ -20,7 +20,7 @@ class DistanceLimitsTest {
 
     @Test fun facebookHasAnIndependentOptionalLimitAndContributesToOverall() {
         val config = enabled.copy(apps = enabled.apps + FACEBOOK, appLimits = enabled.appLimits + (LimitScope.Facebook to 10))
-        val rows = listOf(row(FACEBOOK, 10, 1), row(INSTAGRAM, 60), row(YOUTUBE, 30))
+        val rows = listOf(row(FACEBOOK, 10, 1), row(INSTAGRAM, 59), row(YOUTUBE, 31))
         val alerts = exceededLimits(day, config, rows)
         assertEquals(listOf("Overall", "Facebook"), alerts.map { it.scope.label })
         assertEquals(2, alerts.distinctBy { it.receipt }.size)
@@ -39,12 +39,15 @@ class DistanceLimitsTest {
         assertEquals(23 * MICROMETRES_PER_METRE, LimitScope.Overall.distance(rows))
     }
 
-    @Test fun equalityDoesNotExceedTheLimit() {
-        assertTrue(exceededLimits(day, enabled, listOf(row(INSTAGRAM, 60), row(YOUTUBE, 40))).isEmpty())
+    @Test fun anyTrackedAppAlertsAtExactLimit() {
+        val app = LimitScope("org.example.reader")
+        val config = enabled.copy(apps=setOf(app.packageId!!), appLimits=mapOf(app to 100))
+        assertEquals(listOf(LimitScope.Overall, app),
+            exceededLimits(day, config, listOf(row(app.packageId!!, 100))).map { it.scope })
     }
 
     @Test fun oneMicrometreOverCanTriggerTwoIndependentAlerts() {
-        val alerts = exceededLimits(day, enabled, listOf(row(INSTAGRAM, 60), row(YOUTUBE, 40, 1)))
+        val alerts = exceededLimits(day, enabled, listOf(row(INSTAGRAM, 59), row(YOUTUBE, 41, 1)))
         assertEquals(listOf(LimitScope.Overall, LimitScope.YouTube), alerts.map { it.scope })
         assertEquals(2, alerts.map { it.receipt }.distinct().size)
     }
@@ -63,7 +66,7 @@ class DistanceLimitsTest {
 
     @Test fun noAlertsBeforeConsentOrWhenPaused() {
         val rows = listOf(row(INSTAGRAM, 101))
-        for (settings in listOf(enabled.copy(onboarding = false), enabled.copy(limitAlerts = false),
+        for (settings in listOf(enabled.copy(onboarding = false),
             enabled.copy(paused = true), enabled.copy(tracking = false), Settings())) {
             assertTrue(exceededLimits(day, settings, rows).isEmpty())
         }

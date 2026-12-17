@@ -44,10 +44,13 @@ internal class LimitNotifier(private val app: ScrollMeterApp) {
         })
         // Observe the same local totals as the dashboard, even when the activity is closed.
         val active = mutableMapOf<LimitScope, LimitAlert>()
-        val previousIds = manager.activeNotifications.map { it.id }.toMutableSet()
+        val previous = manager.activeNotifications.filter { it.notification.channelId == LIMIT_CHANNEL }
+            .mapNotNull { notice ->
+                notice.tag?.let { LimitScope(it) } ?: LimitScope.legacy.getOrNull(notice.id - 701)
+            }.toMutableSet()
         combine(app.today, app.preferences.state.filterNotNull(), app.stats.todayRows, refresh) {
                 day, settings, rows, revision ->
-            val enabled = settings.limitAlerts && settings.tracking && !settings.paused
+            val enabled = settings.tracking && !settings.paused
             // Wait for Room before removing alerts left by a previous process.
             val reconcile = rows.isNotEmpty() || !enabled || settings.sentAlerts.isEmpty()
             Triple(exceededLimits(day, settings, rows), settings.sentAlerts, revision to reconcile)
@@ -55,12 +58,13 @@ internal class LimitNotifier(private val app: ScrollMeterApp) {
             val allowed = app.limitNotificationsAllowed()
             val current = if (allowed) limits.associateBy { it.scope } else emptyMap()
             val posted = mutableListOf<LimitAlert>()
-            for (scope in LimitScope.entries) {
+            for (scope in active.keys + current.keys + previous) {
                 val alert = current[scope]
                 if (alert == null) {
-                    if (scope in active || (scope.notificationId in previousIds && state.second)) {
-                        manager.cancel(scope.notificationId)
-                        previousIds.remove(scope.notificationId)
+                    if (scope in active || (scope in previous && state.second)) {
+                        manager.cancel(scope.packageId, 701)
+                        if (scope in LimitScope.legacy) manager.cancel(scope.receiptId.toInt())
+                        previous.remove(scope)
                     }
                     active.remove(scope)
                 } else if (alert.shouldPost(sent, active[scope]) && post(alert)) {
@@ -78,16 +82,18 @@ internal class LimitNotifier(private val app: ScrollMeterApp) {
         val open = PendingIntent.getActivity(app, 0,
             Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val message = if (alert.scope == LimitScope.Overall)
-            "You’ve scrolled more than ${alert.metres} m across your apps today."
-        else "You’ve scrolled more than ${alert.metres} m on ${alert.scope.label} today."
+        val label = alert.scope.packageId?.let { id ->
+            runCatching { app.packageManager.getApplicationInfo(id, 0).loadLabel(app.packageManager).toString() }
+                .getOrDefault(alert.scope.label)
+        } ?: "Overall"
+        val message = "You reached your ${alert.metres} m daily limit."
         val now = ZonedDateTime.now()
         if (now.toLocalDate() != alert.day) return false
         val midnight = alert.day.plusDays(1).atStartOfDay(now.zone)
         val notification = Notification.Builder(app, LIMIT_CHANNEL)
             .setTimeoutAfter(Duration.between(now, midnight).toMillis().coerceAtLeast(1))
             .setSmallIcon(R.drawable.ic_limit_notification)
-            .setContentTitle("${alert.scope.label} limit exceeded")
+            .setContentTitle("$label limit reached")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -96,7 +102,7 @@ internal class LimitNotifier(private val app: ScrollMeterApp) {
             .setContentIntent(open)
             .build()
         return try {
-            manager.notify(alert.scope.notificationId, notification)
+            manager.notify(alert.scope.packageId, 701, notification)
             true
         } catch (_: SecurityException) {
             // Android can revoke notification access between the check and post.

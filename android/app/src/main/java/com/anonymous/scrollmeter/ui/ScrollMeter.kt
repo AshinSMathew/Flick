@@ -72,11 +72,10 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp))) {
         CompositionLocalProvider(LocalCatalog provides catalog) {
-            UpdateDialog(app.updates)
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (config?.onboarding == true) {
+                    if (config?.onboarding == true && config.username.isNotEmpty()) {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                             tabs.forEachIndexed { index, (title, icon) ->
                                 NavigationBarItem(
@@ -101,6 +100,7 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                     if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
                     when {
                         config == null || loaded == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
+                        config.username.isEmpty() -> NameSetup(app.preferences, config.onboarding)
                         !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
                         else -> key(tab) {
                             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
@@ -112,8 +112,8 @@ fun ScrollMeter(app: ScrollMeterApp, permission: StateFlow<Boolean>, openAccessi
                                         val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
                                         History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
                                     }
-                                    2 -> CirclePage(app.circle, today)
-                                    3 -> SettingsScreen(app.updates, config, enabled, connected, app.preferences, installed, openAccessibility)
+                                    2 -> CirclePage(app.circle, today, config.username)
+                                    3 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
                                 }
                             }
                         }

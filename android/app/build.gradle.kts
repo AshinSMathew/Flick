@@ -1,4 +1,3 @@
-import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -23,11 +22,6 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 6
         versionName = providers.gradleProperty("releaseVersion").getOrElse("1.0.1")
-        val endpoint = providers.gradleProperty("scrollMeterUpdateUrl")
-            .getOrElse("https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/update.json")
-        val uri = URI(endpoint)
-        require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && uri.fragment == null)
-        buildConfigField("String", "UPDATE_URL", "\"$endpoint\"")
         for (key in listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")) {
             val value = (localProperties.getProperty(key) ?: providers.gradleProperty(key).orNull).orEmpty().trim()
             if (key == "SUPABASE_PUBLISHABLE_KEY") {
@@ -78,7 +72,6 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
-    implementation("com.google.code.gson:gson:2.10.1")
     testImplementation("junit:junit:4.13.2")
 }
 

@@ -1,5 +1,13 @@
 package com.anonymous.scrollmeter.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,18 +33,39 @@ import com.anonymous.scrollmeter.data.ThemeChoice
 private const val disclosure = "Accessibility uses app names and scroll events to measure distance. Screen content stays private. Only Friend Circle shares totals. Turn access off anytime."
 
 @Composable
+internal fun NameSetup(prefs: Preferences, upgrading: Boolean) {
+    var name by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        (context.applicationContext as com.anonymous.scrollmeter.ScrollMeterApp).limitNotifier.refreshPermission()
+        prefs.saveName(name)
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
+        Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(64.dp))
+        Text("Scroll Meter", style = MaterialTheme.typography.headlineLarge)
+        Body(if (upgrading) "Choose a name for new circles. Existing names stay the same."
+            else "What should friends call you?")
+        OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(),
+            label = { Text("Your name") }, singleLine = true,
+            supportingText = { Text("2–24 letters, numbers, dots, dashes or underscores") })
+        Button(enabled = name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")), onClick = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else prefs.saveName(name)
+        }) { Text(if (upgrading) "Continue" else "Get started") }
+    }
+}
+
+@Composable
 internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boolean, open: () -> Unit, prefs: Preferences) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(1) }
     var selectedPackages by rememberSaveable { mutableStateOf<List<String>>(arrayListOf()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
         Image(painterResource(R.mipmap.ic_launcher_round), "Scroll Meter", Modifier.size(64.dp))
         when (step) {
-            0 -> {
-                Text("Scroll Meter", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                Body("Track how far you scroll.")
-                Button(onClick = { step = 1 }) { Text("Get started") }
-            }
             1 -> {
                 Text("Set up accessibility", style = MaterialTheme.typography.headlineMedium)
                 Body(disclosure)
@@ -60,22 +89,29 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
 }
 
 @Composable
-internal fun SettingSection(icon: Mark, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Glyph(icon, MaterialTheme.colorScheme.primary)
-        Section(title)
+internal fun ExpandablePanel(title: String, icon: Mark? = null, open: Boolean = false,
+                             content: @Composable ColumnScope.() -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(open) }
+    Panel {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .clickable(role = Role.Button) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (icon != null) Glyph(icon, MaterialTheme.colorScheme.primary)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Glyph(Mark.Arrow, modifier = Modifier.size(20.dp).rotate(if (expanded) 270f else 90f))
+        }
+        if (expanded) content()
     }
 }
 
 @Composable
 internal fun SettingsScreen(
-    updates: com.anonymous.scrollmeter.updates.Updates,
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
     installed: Set<String>, accessibility: () -> Unit,
 ) {
     var showDisclosure by rememberSaveable { mutableStateOf(false) }
-    Panel {
-        SettingSection(Mark.Widget, "Floating widget")
+    ExpandablePanel("Floating widget", Mark.Widget) {
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
         Body(when {
             !config.overlay -> "Widget hidden."
@@ -90,15 +126,13 @@ internal fun SettingsScreen(
             TextButton(onClick = { prefs.position(1f, .15f) }) { Text("Reset widget position") }
         }
     }
-    Panel {
-        SettingSection(Mark.Target, "Tracking")
+    ExpandablePanel("Tracking", Mark.Target) {
         Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
     }
-    Panel {
-        SettingSection(Mark.Appearance, "Appearance")
+    ExpandablePanel("Appearance", Mark.Appearance) {
         ThemeChoice.entries.forEach { choice ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(config.theme == choice, onClick = { prefs.theme(choice) })
@@ -110,13 +144,22 @@ internal fun SettingsScreen(
             }
         }
     }
-    UpdatePanel(updates)
+    ExpandablePanel("Profile", Mark.Friends) { ProfileName(config.username, prefs) }
     if (showDisclosure) AlertDialog(
         onDismissRequest = { showDisclosure = false }, title = { Text("Accessibility access") },
         text = { Text(disclosure) },
         confirmButton = { TextButton(onClick = { showDisclosure = false; accessibility() }) { Text("Open settings") } },
         dismissButton = { TextButton(onClick = { showDisclosure = false }) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun ProfileName(current: String, prefs: Preferences) {
+    var draft by rememberSaveable(current) { mutableStateOf(current) }
+    OutlinedTextField(draft, { draft = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text("Name for new circles") })
+    Button(onClick = { prefs.saveName(draft) },
+        enabled = draft.trim() != current && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) { Text("Save") }
 }
 
 @Composable

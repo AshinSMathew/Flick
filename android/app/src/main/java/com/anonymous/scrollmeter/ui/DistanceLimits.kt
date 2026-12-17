@@ -14,11 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -31,13 +28,13 @@ import com.anonymous.scrollmeter.limitNotificationsAllowed
 internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<String>, dismiss: () -> Unit) {
     val context = LocalContext.current
     var overall by rememberSaveable { mutableStateOf(config.dailyLimitMetres.toString()) }
-    val limits = LimitScope.entries.filter { it.packageId != null && it.packageId in installed }
+    val labels = LocalCatalog.current
+    val limits = config.apps.intersect(installed).sortedBy { labels[it]?.lowercase() }.map(::LimitScope)
         .associateWith { scope ->
             key(scope) {
                 rememberSaveable { mutableStateOf(scope.metres(config)?.toString().orEmpty()) }
             }
         }
-    var alerts by rememberSaveable { mutableStateOf(config.limitAlerts) }
     var denied by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
@@ -56,20 +53,15 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<St
                 Body("1–10,000 metres. Blank means no app limit.")
                 LimitInput("Overall", overall, required = true) { overall = it }
                 limits.forEach { (scope, field) ->
-                    LimitInput(scope.label, field.value) { field.value = it }
+                    LimitInput(labels[scope.packageId] ?: scope.label, field.value) { field.value = it }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Limit alerts", Modifier.weight(1f))
-                    Switch(alerts, { alerts = it }, Modifier.semantics { contentDescription = "Limit alerts" })
-                }
-                Body("One alert per limit each day. Tracking continues.")
-                if (alerts && (config.limitAlerts || denied)) NotificationAccess()
+                if (denied || Build.VERSION.SDK_INT < 33 || context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) NotificationAccess()
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                prefs.saveLimits(overall.toInt(), limits.mapValues { it.value.value.toIntOrNull() }, alerts)
-                if (alerts && !config.limitAlerts && !denied && Build.VERSION.SDK_INT >= 33 &&
+                prefs.saveLimits(overall.toInt(), limits.mapValues { it.value.value.toIntOrNull() })
+                if (!denied && Build.VERSION.SDK_INT >= 33 &&
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else dismiss()

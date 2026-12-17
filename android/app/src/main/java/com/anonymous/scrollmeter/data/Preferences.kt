@@ -34,7 +34,7 @@ data class Settings(
     val paused: Boolean = false,
     val dailyLimitMetres: Int = 100,
     val appLimits: Map<LimitScope, Int> = emptyMap(),
-    val limitAlerts: Boolean = false,
+    val username: String = "",
     val sentAlerts: Set<String> = emptySet(),
 )
 
@@ -56,7 +56,8 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         LimitScope.Facebook to intPreferencesKey("facebook_limit_metres"),
         LimitScope.FacebookLite to intPreferencesKey("facebook_lite_limit_metres"),
     )
-    private val alerts = booleanPreferencesKey("limit_alerts")
+    private val username = stringPreferencesKey("username")
+    private fun limitKey(scope: LimitScope) = appLimitKeys[scope] ?: intPreferencesKey("limit_app_${scope.packageId}")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
     private val paused = booleanPreferencesKey("paused")
     val state = MutableStateFlow<Settings?>(null)
@@ -77,10 +78,11 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     onboarding = values[onboarding] ?: defaults.onboarding,
                     paused = values[paused] ?: defaults.paused,
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
-                    appLimits = appLimitKeys.mapNotNull { (scope, key) ->
-                        values[key]?.let { scope to it }
+                    appLimits = values[apps].orEmpty().mapNotNull { id ->
+                        val scope = LimitScope(id)
+                        values[limitKey(scope)]?.let { scope to it }
                     }.toMap(),
-                    limitAlerts = values[alerts] ?: false,
+                    username = values[username].orEmpty(),
                     sentAlerts = values[receipts].orEmpty(),
                 )
             }.retryWhen { failure, _ ->
@@ -105,14 +107,15 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun saveLimits(overall: Int, limits: Map<LimitScope, Int?>, notify: Boolean) = edit {
+    fun saveLimits(overall: Int, limits: Map<LimitScope, Int?>) = edit {
         it[limit] = overall.coerceIn(limitRange)
         for ((scope, metres) in limits) {
-            val key = appLimitKeys[scope] ?: continue
+            val key = limitKey(scope)
             if (metres == null) it.remove(key) else it[key] = metres.coerceIn(limitRange)
         }
-        it[alerts] = notify
     }
+
+    fun saveName(name: String) = edit { it[username] = name.trim() }
 
     fun markSent(sent: List<LimitAlert>) = edit {
         val day = sent.first().day

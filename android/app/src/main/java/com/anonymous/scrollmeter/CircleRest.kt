@@ -9,7 +9,7 @@ import java.time.LocalDate
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
-internal data class Member(val id: String, val name: String, val code: String, val joined: LocalDate)
+internal data class Member(val id: String, val name: String, val code: String, val joined: LocalDate, val title: String = "Circle $code")
 internal data class Score(val member: String, val day: LocalDate, val distance: Long)
 
 internal fun weeklyBoard(me: Member, members: List<Member>, scores: List<Score>, today: LocalDate): Board {
@@ -59,12 +59,12 @@ internal class CircleRest(private val endpoint: String, private val key: String,
         }
     }
 
-    private fun members() = request("circle_members?select=id,username,code,joined&order=id").map {
+    private fun members() = request("circle_members?select=id,username,code,joined,circle_name&order=id").map {
         Member(it.getString("id"), it.getString("username"), it.getString("code"),
-            LocalDate.parse(it.getString("joined")))
+            LocalDate.parse(it.getString("joined")), it.getString("circle_name"))
     }
 
-    fun membership(action: String, username: String, invite: String): Pair<Member, List<Member>> {
+    fun membership(action: String, username: String, invite: String, title: String = ""): Pair<Member, List<Member>> {
         var people = members()
         if (people.isEmpty() && action in listOf("create", "join")) {
             val create = action == "create"
@@ -73,7 +73,8 @@ internal class CircleRest(private val endpoint: String, private val key: String,
                 val code = if (create) (100000 + random.nextInt(900000)).toString() else invite
                 try {
                     request("circle_members", JSONObject().put("username", username.trim())
-                        .put("code", code.toInt()).put("creating", create))
+                        .put("code", code.toInt()).put("creating", create)
+                        .apply { if (create) put("circle_name", title.trim()) })
                 } catch (e: CircleError) {
                     if (e.reason != "conflict") throw e
                 }
