@@ -13,10 +13,11 @@ val localProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.anonymous.scrollmeter"
+    namespace = "com.anonymous.flick"
     compileSdk = 35
 
     defaultConfig {
+        // Preserve installed apps and their local data across the Flick rename.
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
         targetSdk = 35

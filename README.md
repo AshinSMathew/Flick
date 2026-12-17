@@ -1,45 +1,45 @@
 <p align="center">
-  <img src="assets/icon.png" width="88" height="88" alt="Scroll Meter app icon">
+  <img src="assets/icon.png" width="88" height="88" alt="Flick app icon">
 </p>
 
-<h1 align="center">Scroll Meter</h1>
+<h1 align="center">Flick</h1>
 
 <p align="center">Every scroll counts.</p>
 
 <p align="center">
-  <a href="https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk"><strong>Download APK</strong></a>
+  <a href="https://github.com/AshinSMathew/ScrollMeter/releases/latest"><strong>Download APK</strong></a>
   · Android 8.0+
 </p>
 
-Scroll Meter estimates how far you scroll in the apps you choose. A draggable counter shows your daily total as you switch apps. Select a day in **History** to see each app’s distance and share of that day’s total.
+Flick measures how far you scroll across your favorite Android apps. Follow your distance with a floating counter, set daily limits, and compare weekly totals with friends.
 
 <p align="center">
-  <img src="assets/scroll-meter.gif" width="704" alt="Scroll Meter demo showing the floating counter rising from 12.80 m to 13.85 m across three apps, followed by the dashboard and weekly history">
+  <img src="assets/flick.gif" width="704" alt="Flick demo showing the floating counter rising from 12.80 m to 13.85 m across three apps, followed by the dashboard and weekly history">
   <br>
   <em>Simulated demonstration with example distances.</em>
 </p>
 
 ## Install the APK
 
-1. [Download the latest APK](https://github.com/AshinSMathew/ScrollMeter/releases/latest/download/ScrollMeter.apk) and open it on your Android device.
-2. Tap **Install**, then open Scroll Meter.
+1. [Open the latest release](https://github.com/AshinSMathew/ScrollMeter/releases/latest) and download the APK to your Android device.
+2. Open the APK, tap **Install**, then open Flick.
 
 ## Clone and run from source
 
 You'll need Git, JDK 17 and Android SDK 35 with `adb` on your PATH. Start an emulator or connect a phone with USB debugging enabled.
 
 ```sh
-git clone https://github.com/AshinSMathew/ScrollMeter.git
-cd ScrollMeter/android
+git clone https://github.com/AshinSMathew/ScrollMeter.git Flick
+cd Flick/android
 sh gradlew installDebug
-adb shell am start -n com.anonymous.scrollmeter/.MainActivity
+adb shell am start -n com.anonymous.scrollmeter/com.anonymous.flick.MainActivity
 ```
 
 On Windows, use `.\gradlew.bat installDebug` for the install step.
 
 ## Start tracking
 
-1. Choose your name, allow notifications and enable Scroll Meter’s accessibility service.
+1. Choose your name, allow notifications and enable Flick’s accessibility service.
 2. Tap **Add apps to track**, choose your apps and tap **Save**.
 3. Scroll in a selected app to see the floating counter. Drag it to move it.
 
@@ -72,10 +72,10 @@ Kotlin calls the Supabase REST API directly. Row-level security restricts access
 
 ## How measurement works
 
-Scroll Meter uses numerical scroll events from Android to estimate how far content moves across the screen. For supported full-screen feeds, a completed page change counts as approximately one usable screen height. Results depend on the events each app provides.
+Flick uses numerical scroll events from Android to estimate how far content moves across the screen. For supported full-screen feeds, a completed page change counts as approximately one usable screen height. Results depend on the events each app provides.
 
 ## Privacy
 
-Tracking works offline without an account. Per-app statistics and preferences stay on your device and are excluded from Android backups. Scroll Meter does not read screen contents.
+Tracking works offline without an account. Per-app statistics and preferences stay on your device and are excluded from Android backups. Flick does not read screen contents.
 
 Friend Circle is optional. Supabase stores your username, circle name, code, join date, dated totals and weekly results. Each membership has its own random key. Supabase stores only its hash. A temporary hashed network identifier limits invite attempts. There is no account recovery after clearing app data.

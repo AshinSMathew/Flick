@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Scroll Meter"
+rootProject.name = "Flick"
 include(":app")

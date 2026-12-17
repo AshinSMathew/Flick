@@ -1,4 +1,4 @@
-name: Release
+name: Release Flick
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: scrollmeter-release
+  group: flick-release
   cancel-in-progress: false
 
 jobs:
@@ -95,16 +95,16 @@ jobs:
           : "${KEYSTORE:?Set SCROLL_KEYSTORE_BASE64 in Actions secrets}"
           : "${STORE_PASSWORD:?Set SCROLL_STORE_PASSWORD in Actions secrets}"
           umask 077
-          key="$RUNNER_TEMP/scroll-meter.p12"
+          key="$RUNNER_TEMP/flick.p12"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE" | base64 --decode > "$key"
           unset KEYSTORE
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias scrollmeter \
             --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
-            --out ScrollMeter.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+            --out Flick.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
           unset STORE_PASSWORD
-          "$signer" verify --print-certs ScrollMeter.apk
+          "$signer" verify --print-certs Flick.apk
 
       - name: Upload both files and publish release
         uses: actions/github-script@v8
@@ -126,23 +126,23 @@ jobs:
                 metadata.variantName !== 'release' || metadata.elements.length !== 1 ||
                 entry.versionName !== process.env.VERSION || entry.versionCode !== Number(process.env.CODE) ||
                 entry.outputFile !== 'app-release-unsigned.apk') throw Error('Unexpected Android build metadata')
-            const apk = fs.readFileSync('ScrollMeter.apk')
+            const apk = fs.readFileSync('Flick.apk')
             if (!apk.length || apk.length > 256 * 1024 * 1024) throw Error('Invalid APK size')
             const digest = data => createHash('sha256').update(data).digest('hex')
             const { data: generated } = await api.generateReleaseNotes({ ...repo, tag_name: tag })
-            const changelog = generated.body.trim() || 'ScrollMeter ' + tag
+            const changelog = generated.body.trim() || 'Flick ' + tag
             const update = {
               versionCode: entry.versionCode, versionName: entry.versionName,
-              apkUrl: 'https://github.com/' + repo.owner + '/' + repo.repo + '/releases/download/' + tag + '/ScrollMeter.apk',
+              apkUrl: 'https://github.com/' + repo.owner + '/' + repo.repo + '/releases/download/' + tag + '/Flick.apk',
               sha256: digest(apk), changelog: changelog.slice(0, 4000), fileSizeBytes: apk.length,
             }
             // Keep the previous latest release live until both uploads are verified.
             const { data: draft } = await api.createRelease({
-              ...repo, tag_name: tag, name: tag, draft: true, body: changelog,
+              ...repo, tag_name: tag, name: 'Flick ' + tag, draft: true, body: changelog,
             })
             const target = { ...repo, release_id: draft.id }
             try {
-              for (const [name, data] of [['ScrollMeter.apk', apk], ['update.json', Buffer.from(JSON.stringify(update, null, 2))]]) {
+              for (const [name, data] of [['Flick.apk', apk], ['update.json', Buffer.from(JSON.stringify(update, null, 2))]]) {
                 const { data: asset } = await api.uploadReleaseAsset({ ...target, name, data })
                 if (asset.size !== data.length || asset.digest !== 'sha256:' + digest(data)) {
                   throw Error('Upload verification failed for ' + name)

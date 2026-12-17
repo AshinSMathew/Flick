@@ -1,4 +1,6 @@
-﻿- Friend Circle — Create or join a circle using a six-digit invite code.
+Meet Flick. Your history, settings and circles stay with you.
+
+- Friend Circle — Create or join a circle using a six-digit invite code.
 - Weekly Leaderboard — See who scrolled the most among your friends.
 - Winner Notifications — Get notified when the weekly winner is announced.
 - Automatic Sync — Daily distances sync after midnight, with offline retries.
