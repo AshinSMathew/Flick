@@ -1,5 +1,5 @@
-﻿- Redesigned History page with interactive weekly charts.
-- Added total and weekly scrolling distance.
-- Added Sunday-to-Saturday usage tracking.
-- Improved local storage management.
-- Added icons to Settings sections
+﻿- Friend Circle — Create or join a circle using a six-digit invite code.
+- Weekly Leaderboard — See who scrolled the most among your friends.
+- Winner Notifications — Get notified when the weekly winner is announced.
+- Automatic Sync — Daily distances sync after midnight, with offline retries.
+- No Sign-in Required — Just choose a username and get started.
