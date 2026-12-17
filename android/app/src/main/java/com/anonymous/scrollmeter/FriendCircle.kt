@@ -1,39 +1,43 @@
 package com.anonymous.scrollmeter
 
 import android.content.Context
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.NotificationChannel
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.work.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.net.URL
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HttpsURLConnection
 
 internal data class Friend(val name: String, val self: Boolean, val total: Long?)
-internal data class Board(val code: String, val id: String, val members: List<Friend>)
+internal data class Board(val code: String, val members: List<Friend>)
 internal class CircleError(val reason: String) : Exception(reason)
 
 internal fun pendingDays(next: LocalDate, today: LocalDate): List<LocalDate> =
     (7L downTo 1L).map { today.minusDays(it) }.filter { it >= next }
 
 internal class FriendCircle(private val app: ScrollMeterApp) {
-    private val prefs = app.getSharedPreferences("friend_circle", Context.MODE_PRIVATE)
+    val synced = MutableStateFlow<LocalDate?>(null)
+    private val prefs = app.getSharedPreferences("friend_circle_rest", Context.MODE_PRIVATE)
     private val lock = Mutex()
     private val endpoint = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val key = BuildConfig.SUPABASE_PUBLISHABLE_KEY
     val configured = endpoint.startsWith("https://") && key.startsWith("sb_publishable_")
     val active get() = prefs.contains("next")
-    private val device by lazy {
-        prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
+    private fun api(today: LocalDate = LocalDate.now()): CircleRest {
+        check(configured)
+        val device = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
             check(prefs.edit().putString("device", it).commit())
         }
+        return CircleRest(endpoint, key, device, today)
     }
 
     // Only schedule after opting in. WorkManager persists the request across reboots.
@@ -51,63 +55,81 @@ internal class FriendCircle(private val app: ScrollMeterApp) {
             if (reset) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
-    private fun rpc(action: String, today: LocalDate, fields: JSONObject = JSONObject()): JSONObject {
-        check(configured)
-        fields.put("device", device).put("action", action).put("local_day", today.toString())
-        val http = URL("$endpoint/rest/v1/rpc/friend_circle").openConnection() as HttpsURLConnection
-        try {
-            http.connectTimeout = 10000
-            http.readTimeout = 15000
-            http.instanceFollowRedirects = false
-            http.requestMethod = "POST"
-            http.setRequestProperty("apikey", key)
-            http.setRequestProperty("Content-Type", "application/json")
-            http.doOutput = true
-            http.outputStream.use { it.write(fields.toString().toByteArray()) }
-            if (http.responseCode !in 200..299) throw CircleError("server")
-            val result = JSONObject(http.inputStream.bufferedReader().use { it.readText() })
-            if (result.has("error")) throw CircleError(result.getString("error"))
-            return result
-        } finally {
-            http.disconnect()
-        }
-    }
-
-    suspend fun board(action: String, name: String, invite: String, day: LocalDate): Board? = withContext(Dispatchers.IO) {
+    suspend fun board(action: String, name: String, invite: String): Board? = withContext(Dispatchers.IO) {
         lock.withLock {
+            val rest = api()
             if (action == "leave") {
-                rpc(action, LocalDate.now())
+                rest.leave()
                 clear()
                 return@withLock null
             }
-            val fields = JSONObject()
-            if (action != "view") fields.put("username_input", name.trim())
-            if (action == "join") fields.put("invite", invite.toInt())
-            if (action == "view") fields.put("score_day", day.toString())
-            val result = try {
-                rpc(action, LocalDate.now(), fields)
+            val (me, members) = try {
+                rest.membership(action, name, invite)
             } catch (e: CircleError) {
                 if (e.reason == "missing") clear()
                 throw e
             }
-            val members = result.getJSONArray("members")
-            val board = Board(result.getString("code"), result.getString("id"),
-                List(members.length()) { i ->
-                    val row = members.getJSONObject(i)
-                    Friend(row.getString("name"), row.getBoolean("self"),
-                        if (row.isNull("total")) null else row.getLong("total"))
-                })
             if (!active) {
-                check(prefs.edit().putString("next", result.getString("joined")).commit())
+                check(prefs.edit().putString("next", me.joined.toString()).commit())
                 schedule()
             }
-            board
+            checkWinner()
+            rest.board(me, members)
         }
     }
 
     private fun clear() {
-        prefs.edit().remove("next").apply()
+        prefs.edit().remove("device").remove("next").remove("announced").apply()
         WorkManager.getInstance(app).cancelAllWorkByTag("circle-midnight")
+    }
+
+    fun askForAlerts(): Boolean {
+        if (prefs.getBoolean("asked", false)) return false
+        prefs.edit().putBoolean("asked", true).apply()
+        return true
+    }
+
+    fun checkWinner() {
+        val week = LocalDate.now().weekStart().toString()
+        if (!active || prefs.getString("announced", null) == week) return
+        val work = OneTimeWorkRequestBuilder<WinnerWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
+            .addTag("circle-midnight").build()
+        WorkManager.getInstance(app).enqueueUniqueWork("circle-result-$week", ExistingWorkPolicy.KEEP, work)
+    }
+
+    suspend fun announce(): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val today = LocalDate.now()
+            val week = today.weekStart().toString()
+            if (!active || !configured || prefs.getString("announced", null) == week) return@withLock true
+            val result = try {
+                api(today).winner()
+            } catch (e: CircleError) {
+                if (e.reason != "missing") throw e
+                clear()
+                return@withLock true
+            }
+            if (result.optBoolean("pending")) return@withLock false
+            val manager = app.getSystemService(NotificationManager::class.java)
+            if (!result.isNull("winner")) {
+                if (!manager.areNotificationsEnabled()) return@withLock true
+                val channel = "circle_results"
+                manager.createNotificationChannel(NotificationChannel(channel, "Weekly winners",
+                    NotificationManager.IMPORTANCE_DEFAULT))
+                val name = result.getString("winner")
+                val distance = formatDistance(result.getLong("total"))
+                val notification = Notification.Builder(app, channel)
+                    .setSmallIcon(R.drawable.ic_limit_notification)
+                    .setContentTitle("Friend Circle · Weekly winner")
+                    .setContentText("$name won with $distance!")
+                    .setAutoCancel(true)
+                    .build()
+                manager.notify("circle-$week", 1, notification)
+            }
+            prefs.edit().putString("announced", week).commit()
+        }
     }
 
     suspend fun sync() = withContext(Dispatchers.IO) {
@@ -115,13 +137,16 @@ internal class FriendCircle(private val app: ScrollMeterApp) {
             if (!configured || !active) return@withLock
             val today = LocalDate.now()
             val next = LocalDate.parse(prefs.getString("next", null))
+            val rest = api(today)
             for (day in pendingDays(next, today)) {
                 val total = withContext(Dispatchers.Main) { app.stats.completedTotal(day) }
                 check(today == LocalDate.now())
-                rpc("submit", today, JSONObject().put("score_day", day.toString()).put("distance_um", total))
+                rest.submit(day, total)
                 check(prefs.edit().putString("next", day.plusDays(1).toString()).commit())
             }
             schedule(reset = true)
+            synced.value = today
+            checkWinner()
         }
     }
 }
@@ -130,6 +155,16 @@ class CircleWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result = try {
         (applicationContext as ScrollMeterApp).circle.sync()
         Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        Result.retry()
+    }
+}
+
+class WinnerWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        if ((applicationContext as ScrollMeterApp).circle.announce()) Result.success() else Result.retry()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

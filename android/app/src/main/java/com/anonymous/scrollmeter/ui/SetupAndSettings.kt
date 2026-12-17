@@ -22,7 +22,7 @@ import com.anonymous.scrollmeter.data.Preferences
 import com.anonymous.scrollmeter.data.Settings
 import com.anonymous.scrollmeter.data.ThemeChoice
 
-private const val disclosure = "Scroll Meter observes supported scrolling events and uses app identifiers and numerical scrolling metadata. It does not collect passwords, messages, captions, or other personal content. Per-app statistics stay on this device. Friend Circle optionally shares daily totals. You can turn tracking off at any time. Scroll Meter is an activity tracker."
+private const val disclosure = "Accessibility uses app names and scroll events to measure distance. Screen content stays private. Only Friend Circle shares totals. Turn access off anytime."
 
 @Composable
 internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boolean, open: () -> Unit, prefs: Preferences) {
@@ -34,16 +34,16 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
         when (step) {
             0 -> {
                 Text("Scroll Meter", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                Body("See how far you scroll each day and which apps account for the distance.")
+                Body("Track how far you scroll.")
                 Button(onClick = { step = 1 }) { Text("Get started") }
             }
             1 -> {
                 Text("Set up accessibility", style = MaterialTheme.typography.headlineMedium)
                 Body(disclosure)
                 Body(when {
-                    connected -> "Scroll Meter is connected."
-                    enabled -> "Permission is enabled. Waiting for Android to connect."
-                    else -> "Tap Enable accessibility, select Scroll Meter in Android Settings, then turn on the service."
+                    connected -> "Connected."
+                    enabled -> "Connecting…"
+                    else -> "Turn on Scroll Meter in Accessibility settings."
                 })
                 if (!connected) Button(onClick = open) { Text("Enable accessibility") }
                 if (enabled || connected) Button(onClick = { step = 2 }) { Text("Choose apps") }
@@ -51,7 +51,6 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
             }
             else -> {
                 Text("Choose apps to track", style = MaterialTheme.typography.headlineMedium)
-                Body("Select the installed apps you want Scroll Meter to measure.")
                 AppSelection(installed, selectedPackages.toSet()) { selectedPackages = ArrayList(it) }
                 Button(onClick = { prefs.complete(selectedPackages.toSet().intersect(installed)) }) { Text("Finish setup") }
                 TextButton(onClick = { step = 1 }) { Text("Back") }
@@ -79,11 +78,11 @@ internal fun SettingsScreen(
         SettingSection(Mark.Widget, "Floating widget")
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
         Body(when {
-            !config.overlay -> "Turn this on to show the counter again in your selected apps."
-            !config.tracking -> "Enable tracking below to display the counter."
-            !status.connected -> "Enable Scroll Meter in Android accessibility settings to display the counter."
-            config.apps.isEmpty() -> "Select an app below to display the counter."
-            else -> "The counter appears when you open a selected app."
+            !config.overlay -> "Widget hidden."
+            !config.tracking -> "Enable tracking first."
+            !status.connected -> "Enable accessibility first."
+            config.apps.isEmpty() -> "Choose apps below."
+            else -> "Visible in tracked apps."
         })
         if (config.overlay) {
             SliderSetting("Size", config.size, .8f..1.3f) { prefs.size(it) }

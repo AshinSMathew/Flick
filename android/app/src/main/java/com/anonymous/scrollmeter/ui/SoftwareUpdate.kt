@@ -30,7 +30,7 @@ private fun GitHubReleaseButton() {
     }
 }
 
-private const val DEBUG_INFO = "This debug build uses a different signing key. To get in-app updates, install the GitHub release. Uninstalling this build erases its statistics and settings."
+private const val DEBUG_INFO = "In-app updates require the GitHub build. Uninstalling clears local data."
 
 @Composable
 internal fun UpdatePanel(updates: Updates) {
@@ -44,8 +44,7 @@ internal fun UpdatePanel(updates: Updates) {
         }
         Body("Last checked " + if (s.last == 0L) "· Never" else
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.last)))
-        Toggle("Automatic update checks", s.auto, updates::toggle)
-        Body("Check GitHub when you open Scroll Meter, up to once a day.")
+        Toggle("Check daily on launch", s.auto, updates::toggle)
         if (s.message.isNotBlank()) Body(s.message)
         s.release?.let {
             TextButton(onClick = updates::show, enabled = !s.busy) { Text("Update available · ${it.name}") }
@@ -78,7 +77,7 @@ internal fun UpdateDialog(updates: Updates) {
                 Section("Release notes")
                 Body(r.notes)
                 if (BuildConfig.DEBUG) Body(DEBUG_INFO)
-                if (s.ready && !allowed) Body("Android needs permission for Scroll Meter to open this APK. Allow installs from this source, then return here and tap Install. Android will ask for confirmation.")
+                if (s.ready && !allowed) Body("Allow installs from this source, then tap Install.")
                 if (s.message.isNotEmpty()) Body(s.message)
                 s.bytes?.let { bytes ->
                     val total = s.total

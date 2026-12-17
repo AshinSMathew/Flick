@@ -53,7 +53,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<St
         title = { Text("Daily distance limits") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Body("Enter 1 to 10,000 metres. Leave an app blank to turn off its limit.")
+                Body("1–10,000 metres. Blank means no app limit.")
                 LimitInput("Overall", overall, required = true) { overall = it }
                 limits.forEach { (scope, field) ->
                     LimitInput(scope.label, field.value) { field.value = it }
@@ -62,7 +62,7 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<St
                     Text("Limit alerts", Modifier.weight(1f))
                     Switch(alerts, { alerts = it }, Modifier.semantics { contentDescription = "Limit alerts" })
                 }
-                Body("One alert per exceeded limit each day. Only selected apps are tracked. Tracking continues after you pass a limit.")
+                Body("One alert per limit each day. Tracking continues.")
                 if (alerts && (config.limitAlerts || denied)) NotificationAccess()
             }
         },

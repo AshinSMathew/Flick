@@ -16,14 +16,20 @@ import com.anonymous.scrollmeter.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import android.Manifest
+import android.os.Build
+import android.app.NotificationManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun CirclePage(circle: FriendCircle, today: LocalDate) {
     if (!circle.configured) {
         Panel {
-            Section("Friend Circle is unavailable in this build")
-            Body("This build needs a Supabase connection. Your personal tracking still works offline.")
+            Section("Circle unavailable")
+            Body("This build needs Supabase.")
         }
         return
     }
@@ -34,18 +40,21 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
-    var day by remember(today) { mutableStateOf(today.minusDays(1)) }
+    val synced by circle.synced.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) circle.checkWinner()
+    }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
-    fun request(action: String, date: LocalDate = day) {
+    fun request(action: String) {
         if (busy) return
         busy = true
         message = null
         scope.launch {
             try {
-                board = circle.board(action, name, code, date)
-                day = if (action == "view") date else today.minusDays(1)
+                board = circle.board(action, name, code)
                 joining = false
                 code = ""
             } catch (e: CancellationException) {
@@ -58,23 +67,23 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate) {
                     "invite" -> "Circle not found. Check the six digits."
                     "limit" -> "Too many attempts. Try again in an hour."
                     "clock" -> "Check the date and time on your phone."
-                    "server" -> "Friend Circle is unavailable. Check the Supabase setup."
-                    else -> "Couldn't reach your circle. Check your connection and try again."
+                    "server" -> "Check your Supabase setup."
+                    else -> "Check your connection and retry."
                 }
             } finally {
                 busy = false
             }
         }
     }
-    LaunchedEffect(today) { if (circle.active) request("view") }
+    LaunchedEffect(today, synced) { if (circle.active) request("view") }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     val data = board
     if (data == null && !circle.active) {
         val valid = name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))
         Panel {
-            Section("Compare daily totals with friends")
-            Body("No sign-in. Your username and full daily distance are shared with the circle starting on the day you join. App names stay private.")
+            Section("Who scrolls the most?")
+            Body("Share your name and distance with your circle. Apps stay private.")
             OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(),
                 label = { Text("Username") }, singleLine = true, enabled = !busy,
                 supportingText = { Text("2–24 letters (A–Z), numbers, dots, dashes or underscores") })
@@ -96,7 +105,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate) {
                 }
             }
         }
-        Body("Totals sync to Supabase at local midnight or when your phone reconnects. Anyone with the code can join. Leave before uninstalling to delete your shared data.")
+        Body("Daily totals sync after midnight.")
     } else if (data == null) {
         if (!busy) Button({ request("view") }) { Text("Reload circle") }
     } else {
@@ -108,32 +117,35 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate) {
                     letterSpacing = 3.sp, color = MaterialTheme.colorScheme.primary)
                 OutlinedButton({ clipboard.setText(AnnotatedString(data.code)) }) { Text("Copy code") }
             }
-            Body("Anyone with this code can join and see the leaderboard.")
+            Body("Share this code and see whose thumb goes the distance.")
         }
         Panel {
-            Section(if (day == today.minusDays(1)) "Yesterday" else "Daily leaderboard")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ request("view", day.minusDays(1)) }, enabled = !busy && day > today.minusDays(7)) { Text("Earlier") }
-                Text(day.format(DateTimeFormatter.ofPattern("MMM d")))
-                TextButton({ request("view", day.plusDays(1)) }, enabled = !busy && day < today.minusDays(1)) { Text("Later") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("This week", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton({ request("view") }, enabled = !busy) { Text("Refresh") }
             }
-            Body("Shortest distance first. Totals appear after each friend’s local midnight.")
-            data.members.forEach { friend ->
+            data.members.forEachIndexed { index, friend ->
                 HorizontalDivider()
-                Detail(friend.name + if (friend.self) " (you)" else "",
-                    friend.total?.let(::formatDistance) ?: "No total yet")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text((index + 1).toString(), Modifier.widthIn(min = 32.dp),
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(friend.name + if (friend.self) " (you)" else "", Modifier.weight(1f))
+                    Text(friend.total?.let(::formatDistance) ?: "—", style = MaterialTheme.typography.labelLarge)
+                }
             }
-            OutlinedButton({ request("view") }, enabled = !busy) { Text("Refresh") }
         }
-        Body("Your ID · " + data.id)
+        LaunchedEffect(data.code) {
+            if (Build.VERSION.SDK_INT >= 33 && !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+                if (circle.askForAlerts()) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
         TextButton({ confirm = true }, enabled = !busy) {
             Text("Leave circle", color = MaterialTheme.colorScheme.error)
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Leave Friend Circle?") },
-        text = { Text("Your name and shared totals will be deleted from this circle. Your phone keeps your tracking history.") },
+        text = { Text("Delete your shared totals? Your local history stays.") },
         confirmButton = { TextButton({ confirm = false; request("leave") }) { Text("Leave") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
 }

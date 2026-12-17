@@ -20,4 +20,15 @@ class CircleTest {
         assertEquals(today.minusDays(7), days.first())
         assertEquals(today.minusDays(1), days.last())
     }
+
+    @Test fun weeklyRankingCountsOnlyCompletedDaysAndResetsOnSunday() {
+        val sunday = LocalDate.of(2026,12,20)
+        val me = Member("1", "Alice", "123456", sunday.minusWeeks(1))
+        val people = listOf(me, me.copy(id="2", name="Bob"), me.copy(id="3", name="Cal"))
+        val scores = listOf(Score("1", sunday.minusDays(1), 999), Score("1", sunday, 20),
+            Score("2", sunday, 15), Score("2", sunday.plusDays(1), 10), Score("1", sunday.plusDays(2), 500))
+        assertEquals(listOf(Friend("Bob", false, 25), Friend("Alice", true, 20), Friend("Cal", false, null)),
+            weeklyBoard(me, people, scores, sunday.plusDays(2)).members)
+        assertEquals(listOf<Long?>(null,null,null), weeklyBoard(me, people, scores, sunday).members.map { it.total })
+    }
 }
