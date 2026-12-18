@@ -37,7 +37,7 @@ internal val meterType = Typography(
     labelSmall = face(11, 16, weight = 500),
 )
 
-internal enum class Mark { Home, Stats, Friends, World, Settings, Pause, Play, Arrow, Ruler, Apps, Calendar, Lock, Check, Target, Appearance, Download, Widget }
+internal enum class Mark { Home, Stats, Friends, World, Settings, Pause, Play, Arrow, Ruler, Apps, Calendar, Check, Target, Appearance, Widget }
 
 @Composable
 internal fun Glyph(mark: Mark, color: Color = LocalContentColor.current, modifier: Modifier = Modifier.size(20.dp)) {
@@ -61,10 +61,6 @@ internal fun Glyph(mark: Mark, color: Color = LocalContentColor.current, modifie
                 Mark.Appearance -> {
                     ring(9f)
                     drawArc(color, 90f, 180f, true, Offset(3f, 3f), androidx.compose.ui.geometry.Size(18f, 18f))
-                }
-                Mark.Download -> {
-                    line(12,3,12,15); line(7,10,12,15); line(17,10,12,15)
-                    line(4,16,4,20); line(4,20,20,20); line(20,20,20,16)
                 }
                 Mark.Widget -> {
                     path { moveTo(3f,5f); lineTo(21f,5f); lineTo(21f,19f); lineTo(3f,19f); close() }
@@ -95,11 +91,6 @@ internal fun Glyph(mark: Mark, color: Color = LocalContentColor.current, modifie
                     drawRoundRect(color,Offset(3f,5f),androidx.compose.ui.geometry.Size(18f,16f),
                         androidx.compose.ui.geometry.CornerRadius(3f),style=stroke)
                     line(7,3,7,7); line(17,3,17,7); line(3,10,21,10)
-                }
-                Mark.Lock -> {
-                    drawRoundRect(color,Offset(5f,10f),androidx.compose.ui.geometry.Size(14f,11f),
-                        androidx.compose.ui.geometry.CornerRadius(2f),style=stroke)
-                    path { moveTo(8f,10f); lineTo(8f,7f); cubicTo(8f,1f,16f,1f,16f,7f); lineTo(16f,10f) }
                 }
                 Mark.Check -> { ring(9f); line(8,12,11,15); line(11,15,16,9) }
                 Mark.Target -> { ring(9f); ring(5f); ring(1f) }

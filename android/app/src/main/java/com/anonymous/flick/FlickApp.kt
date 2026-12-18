@@ -26,16 +26,8 @@ import java.time.ZonedDateTime
 
 data class TrackingStatus(
     val connected: Boolean = false,
-    val foreground: String? = null,
-    val overlayVisible: Boolean = false,
     val limited: Boolean = false,
     val overlayError: Boolean = false,
-    val accepted: Long = 0,
-    val rejected: Long = 0,
-    val delta: Long? = null,
-    val page: Pair<Int, Int>? = null,
-    val method: String? = null,
-    val height: Long? = null,
 )
 
 class FlickApp : Application() {

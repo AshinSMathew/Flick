@@ -242,7 +242,7 @@ open class FlickAccessibilityService : AccessibilityService() {
         val status = app.status.value
         if (measurement == null || um == null || um <= 0) {
             rejectedInContext++
-            app.status.value = status.copy(rejected = status.rejected + 1,
+            app.status.value = status.copy(
                 limited = rejectedInContext >= 8 && !acceptedInContext ||
                     toMicrometres(viewport.toLong(), viewport, display.ydpi, null) == null)
             return
@@ -253,10 +253,7 @@ open class FlickAccessibilityService : AccessibilityService() {
         val timestamp = now - (SystemClock.uptimeMillis() - sample.time).coerceIn(0, 30_000)
         app.refreshDay()
         app.stats.record(localDay(timestamp).toString(), id, um, measurement.page != null, timestamp)
-        app.status.value = status.copy(accepted = status.accepted + 1, limited = false,
-            delta = measurement.delta ?: status.delta,
-            page = measurement.page ?: status.page,
-            method = if (measurement.page == null) "Pixels" else "Page change")
+        app.status.value = status.copy(limited = false)
     }
 
     private fun changeWindow(id: String?, windowId: Int, className: String?) {
@@ -297,9 +294,7 @@ open class FlickAccessibilityService : AccessibilityService() {
                 rows.sumOf { it.total }, rows.filter { it.packageId == id }.sumOf { it.total })
             if (failedOverlay) scheduleOverlayCheck()
         } else controller.remove()
-        val viewport = display.frame.height()
-        app.status.value = app.status.value.copy(foreground = id, overlayVisible = controller.visible,
-            overlayError = failedOverlay, height = toMicrometres(viewport.toLong(), viewport, display.ydpi, null))
+        app.status.value = app.status.value.copy(overlayError = failedOverlay)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
