@@ -21,8 +21,40 @@ internal data class Friend(val name: String, val self: Boolean, val total: Long?
 internal data class Board(val code: String, val members: List<Friend>)
 internal class CircleError(val reason: String) : Exception(reason)
 
-internal fun pendingDays(next: LocalDate, today: LocalDate): List<LocalDate> =
-    (7L downTo 1L).map { today.minusDays(it) }.filter { it >= next }
+internal fun pendingDays(next: LocalDate, today: LocalDate, history: Long = 7): List<LocalDate> =
+    (history downTo 1L).map { today.minusDays(it) }.filter { it >= next }
+
+internal fun FlickApp.queueMidnight(tag: String, account: String, next: LocalDate, reset: Boolean) {
+    val now = ZonedDateTime.now()
+    val due = next.plusDays(1).atStartOfDay(now.zone)
+    val request = OneTimeWorkRequestBuilder<CircleWorker>()
+        .setInitialDelay(Duration.between(now, due).toMillis().coerceAtLeast(0), TimeUnit.MILLISECONDS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .addTag(tag).setInputData(workDataOf("account" to account)).build()
+    WorkManager.getInstance(this).enqueueUniqueWork("$tag-$next",
+        if (reset) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
+}
+
+internal suspend fun FlickApp.uploadCompleted(prefs: android.content.SharedPreferences, today: LocalDate,
+                                             history: Long = 7, submit: (LocalDate, Long) -> Unit) {
+    replayCompleted(prefs, today, history, { day ->
+        val total = withContext(Dispatchers.Main) { stats.completedTotal(day) }
+        check(today == LocalDate.now())
+        total
+    }, submit)
+}
+
+// Advance only after server acknowledgement. A lost reply repeats the same
+// date, which both backends treat as idempotent.
+internal suspend fun replayCompleted(prefs: android.content.SharedPreferences, today: LocalDate,
+                                     history: Long, read: suspend (LocalDate) -> Long,
+                                     submit: (LocalDate, Long) -> Unit) {
+    val next = LocalDate.parse(prefs.getString("next", null))
+    for (day in pendingDays(next, today, history)) {
+        submit(day, read(day))
+        check(prefs.edit().putString("next", day.plusDays(1).toString()).commit())
+    }
+}
 
 private const val ORIGINAL = "friend_circle_rest"
 internal data class JoinedCircle(val key: String, val name: String, val code: String)
@@ -101,16 +133,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
     // Only schedule after opting in. WorkManager persists the request across reboots.
     fun schedule(reset: Boolean = false) {
         if (!configured || !active) return
-        val now = ZonedDateTime.now()
-        val next = LocalDate.parse(prefs.getString("next", null))
-        val due = next.plusDays(1).atStartOfDay(now.zone)
-        val request = OneTimeWorkRequestBuilder<CircleWorker>()
-            .setInitialDelay(Duration.between(now, due).toMillis().coerceAtLeast(0), TimeUnit.MILLISECONDS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .addTag(tag).setInputData(workDataOf("account" to id))
-            .build()
-        WorkManager.getInstance(app).enqueueUniqueWork("$tag-$next",
-            if (reset) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
+        app.queueMidnight(tag, id, LocalDate.parse(prefs.getString("next", null)), reset)
     }
 
     private fun remember(me: Member) {
@@ -199,14 +222,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
         lock.withLock {
             if (!configured || !active) return@withLock
             val today = LocalDate.now()
-            val next = LocalDate.parse(prefs.getString("next", null))
-            val rest = api(today)
-            for (day in pendingDays(next, today)) {
-                val total = withContext(Dispatchers.Main) { app.stats.completedTotal(day) }
-                check(today == LocalDate.now())
-                rest.submit(day, total)
-                check(prefs.edit().putString("next", day.plusDays(1).toString()).commit())
-            }
+            app.uploadCompleted(prefs, today, submit = api(today)::submit)
             schedule(reset = true)
             synced.value = today
             checkWinner()
@@ -216,7 +232,13 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
 
 open class CircleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        (applicationContext as FlickApp).circle.account(inputData.getString("account") ?: ORIGINAL).sync()
+        val app = applicationContext as FlickApp
+        val account = inputData.getString("account") ?: ORIGINAL
+        when {
+            account != GLOBAL -> app.circle.account(account).sync()
+            inputData.getBoolean("profile", false) -> app.global.syncProfile()
+            else -> app.global.sync()
+        }
         Result.success()
     } catch (e: CancellationException) {
         throw e
@@ -227,7 +249,11 @@ open class CircleWorker(context: Context, params: WorkerParameters) : CoroutineW
 
 open class WinnerWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        if ((applicationContext as FlickApp).circle.account(inputData.getString("account") ?: ORIGINAL).announce()) Result.success() else Result.retry()
+        val app = applicationContext as FlickApp
+        val account = inputData.getString("account") ?: ORIGINAL
+        val done = if (account == GLOBAL) app.global.announce(inputData.getString("week")!!)
+            else app.circle.account(account).announce()
+        if (done) Result.success() else Result.retry()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

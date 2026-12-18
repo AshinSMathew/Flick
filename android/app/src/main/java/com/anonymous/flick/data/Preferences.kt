@@ -35,6 +35,7 @@ data class Settings(
     val dailyLimitMetres: Int = 100,
     val appLimits: Map<LimitScope, Int> = emptyMap(),
     val username: String = "",
+    val countryCode: String = "",
     val sentAlerts: Set<String> = emptySet(),
 )
 
@@ -56,6 +57,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         LimitScope.Facebook to intPreferencesKey("facebook_limit_metres"),
         LimitScope.FacebookLite to intPreferencesKey("facebook_lite_limit_metres"),
     )
+    private val countryCode = stringPreferencesKey("country_code")
     private val username = stringPreferencesKey("username")
     private fun limitKey(scope: LimitScope) = appLimitKeys[scope] ?: intPreferencesKey("limit_app_${scope.packageId}")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
@@ -65,6 +67,8 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
 
     init {
         scope.launch {
+            val previousCountry = context.getSharedPreferences("global_board", Context.MODE_PRIVATE)
+                .getString("country", "").orEmpty()
             context.store.data.map { values ->
                 Settings(
                     tracking = values[tracking] ?: defaults.tracking,
@@ -83,6 +87,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                         values[limitKey(scope)]?.let { scope to it }
                     }.toMap(),
                     username = values[username].orEmpty(),
+                    countryCode = values[countryCode] ?: previousCountry,
                     sentAlerts = values[receipts].orEmpty(),
                 )
             }.retryWhen { failure, _ ->
@@ -115,7 +120,10 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    fun saveName(name: String) = edit { it[username] = name.trim() }
+    fun saveProfile(name: String, code: String) = edit {
+        it[username] = name.trim()
+        it[countryCode] = code
+    }
 
     fun markSent(sent: List<LimitAlert>) = edit {
         val day = sent.first().day

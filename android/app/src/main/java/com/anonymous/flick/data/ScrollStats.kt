@@ -171,7 +171,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
                     if (refresh) {
                         val (week, expired) = dao.all().partition { it.date >= from && it.date < until }
                         val previous = (dao.previous() ?: 0L) + expired.sumOf { it.total }
-                        val cutoff = LocalDate.now().minusDays(7).toString()
+                        val cutoff = LocalDate.now().minusDays(10).toString()
                         dao.trimArchive(cutoff)
                         for ((date, rows) in expired.groupBy { it.date }) {
                             if (date >= cutoff && date < from) {

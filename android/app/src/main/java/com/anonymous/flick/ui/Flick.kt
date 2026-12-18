@@ -40,7 +40,8 @@ private val lightColors = lightColorScheme(
 )
 
 @Composable
-fun Flick(app: FlickApp, permission: StateFlow<Boolean>, openAccessibility: () -> Unit) {
+fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
+          consumed: () -> Unit, openAccessibility: () -> Unit) {
     val settings by app.preferences.state.collectAsStateWithLifecycle()
     val prefsError by app.preferences.error.collectAsStateWithLifecycle()
     val storageError by app.stats.error.collectAsStateWithLifecycle()
@@ -59,7 +60,15 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, openAccessibility: () -
         else -> isSystemInDarkTheme()
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf("Home" to Mark.Home, "History" to Mark.Stats, "Circle" to Mark.Friends, "Settings" to Mark.Settings)
+    var result by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(globalWeek) {
+        if (globalWeek != null) {
+            result = globalWeek
+            tab = 3
+            consumed()
+        }
+    }
+    val tabs = listOf("Home" to Mark.Home, "History" to Mark.Stats, "Circle" to Mark.Friends, "Global" to Mark.World, "Settings" to Mark.Settings)
     val view = androidx.compose.ui.platform.LocalView.current
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window
@@ -75,11 +84,11 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, openAccessibility: () -
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (config?.onboarding == true && config.username.isNotEmpty()) {
+                    if (config?.onboarding == true && config.username.isNotEmpty() && config.countryCode.isNotEmpty()) {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                             tabs.forEachIndexed { index, (title, icon) ->
                                 NavigationBarItem(
-                                    selected = index == tab, onClick = { tab = index },
+                                    selected = index == tab, onClick = { result = null; tab = index },
                                     icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -100,20 +109,21 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, openAccessibility: () -
                     if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
                     when {
                         config == null || loaded == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
-                        config.username.isEmpty() -> NameSetup(app.preferences, config.onboarding)
+                        config.username.isEmpty() || config.countryCode.isEmpty() -> NameSetup(app.preferences, config)
                         !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
+                        tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
                         else -> key(tab) {
                             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                                 if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                                 when (tab) {
-                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 3 }
+                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 4 }
                                     1 -> {
                                         val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
                                         History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
                                     }
                                     2 -> CirclePage(app.circle, today, config.username)
-                                    3 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
+                                    4 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
                                 }
                             }
                         }

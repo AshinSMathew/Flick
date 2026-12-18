@@ -16,6 +16,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDate
@@ -36,6 +39,7 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val global by lazy { GlobalBoard(this) }
     internal val circle by lazy { FriendCircle(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val limitNotifier by lazy { LimitNotifier(this) }
@@ -51,17 +55,29 @@ class FlickApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        circle.schedule()
+        scheduleUploads()
         scope.launch { limitNotifier.monitor() }
+        scope.launch {
+            val local = preferences.state.mapNotNull { settings ->
+                settings?.let { GlobalProfile(it.username, it.countryCode) }
+            }.distinctUntilChanged()
+            combine(local, global.profile) { saved, member -> saved.takeIf { member != null && it != member && it.country.isNotEmpty() } }
+                .collect { changed -> if (changed != null) global.queueProfileUpdate() }
+        }
         listen(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 refreshDay()
-                if (intent.action != Intent.ACTION_SCREEN_ON) circle.schedule(reset = true)
+                if (intent.action != Intent.ACTION_SCREEN_ON) scheduleUploads(reset = true)
                 scheduleMidnight()
             }
         }, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_SCREEN_ON)
         scheduleMidnight()
+    }
+
+    private fun scheduleUploads(reset: Boolean = false) {
+        circle.schedule(reset)
+        global.schedule(reset)
     }
 
     private fun scheduleMidnight() {
@@ -80,7 +96,7 @@ class FlickApp : Application() {
         if (day != today.value) {
             today.value = day
             stats.selectDay(day.toString())
-            circle.schedule(reset = true)
+            scheduleUploads(reset = true)
         }
     }
 }

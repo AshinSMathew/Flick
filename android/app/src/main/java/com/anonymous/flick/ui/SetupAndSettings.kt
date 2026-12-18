@@ -31,30 +31,33 @@ import com.anonymous.flick.data.Preferences
 import com.anonymous.flick.data.Settings
 import com.anonymous.flick.data.ThemeChoice
 
-private const val disclosure = "Accessibility uses app names and scroll events to measure distance. Screen content stays private. Only Friend Circle shares totals. Turn access off anytime."
+private const val disclosure = "Accessibility uses app names and scroll events to measure distance. Screen content stays private. Sharing with circles or the Global Leaderboard is optional. Turn access off anytime."
 
 @Composable
-internal fun NameSetup(prefs: Preferences, upgrading: Boolean) {
-    var name by rememberSaveable { mutableStateOf("") }
+internal fun NameSetup(prefs: Preferences, config: Settings) {
+    val upgrading = config.onboarding
+    var name by rememberSaveable { mutableStateOf(config.username) }
+    var code by rememberSaveable { mutableStateOf(config.countryCode) }
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         (context.applicationContext as com.anonymous.flick.FlickApp).limitNotifier.refreshPermission()
-        prefs.saveName(name)
+        prefs.saveProfile(name, code)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
         Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(64.dp))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-        Body(if (upgrading) "Choose a name for new circles. Existing names stay the same."
+        Body(if (upgrading) "Complete your profile. Existing circle names stay the same."
             else "What should friends call you?")
         OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(),
             label = { Text("Your name") }, singleLine = true,
             supportingText = { Text("2–24 letters, numbers, dots, dashes or underscores") })
-        Button(enabled = name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")), onClick = {
-            if (Build.VERSION.SDK_INT >= 33 &&
+        CountryDropdown(code) { code = it }
+        Button(enabled = code.isNotEmpty() && name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")), onClick = {
+            if (config.username.isEmpty() && Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else prefs.saveName(name)
+            } else prefs.saveProfile(name, code)
         }) { Text(if (upgrading) "Continue" else "Get started") }
     }
 }
@@ -145,7 +148,7 @@ internal fun SettingsScreen(
             }
         }
     }
-    ExpandablePanel("Profile", Mark.Friends) { ProfileName(config.username, prefs) }
+    ExpandablePanel("Profile", Mark.Friends) { ProfileEditor(config, prefs) }
     if (showDisclosure) AlertDialog(
         onDismissRequest = { showDisclosure = false }, title = { Text("Accessibility access") },
         text = { Text(disclosure) },
@@ -155,12 +158,17 @@ internal fun SettingsScreen(
 }
 
 @Composable
-private fun ProfileName(current: String, prefs: Preferences) {
-    var draft by rememberSaveable(current) { mutableStateOf(current) }
+private fun ProfileEditor(config: Settings, prefs: Preferences) {
+    var draft by rememberSaveable(config.username) { mutableStateOf(config.username) }
+    var code by rememberSaveable(config.countryCode) { mutableStateOf(config.countryCode) }
     OutlinedTextField(draft, { draft = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text("Name for new circles") })
-    Button(onClick = { prefs.saveName(draft) },
-        enabled = draft.trim() != current && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) { Text("Save") }
+        label = { Text("Username") })
+    CountryDropdown(code) { code = it }
+    val changed = draft.trim() != config.username || code != config.countryCode
+    Button(onClick = { prefs.saveProfile(draft, code) },
+        enabled = changed && code.isNotEmpty() && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) {
+        Text("Save")
+    }
 }
 
 @Composable

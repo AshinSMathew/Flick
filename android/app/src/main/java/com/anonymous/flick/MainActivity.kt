@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,13 @@ import com.anonymous.flick.ui.Flick
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
+    private var globalWeek by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
+    }
+
     private val enabled = MutableStateFlow(false)
     private val manager by lazy { getSystemService(AccessibilityManager::class.java) }
     private val listener = AccessibilityManager.AccessibilityStateChangeListener { refreshPermission() }
@@ -26,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
         enableEdgeToEdge()
         manager.addAccessibilityStateChangeListener(listener)
         contentResolver.registerContentObserver(
@@ -33,7 +43,7 @@ class MainActivity : ComponentActivity() {
             false, permissionObserver,
         )
         setContent {
-            Flick(application as FlickApp, enabled) {
+            Flick(application as FlickApp, enabled, globalWeek, { globalWeek = null }) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }

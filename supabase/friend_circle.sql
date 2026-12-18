@@ -1,4 +1,5 @@
--- Run this entire file in Supabase SQL Editor for new or existing REST databases.
+-- New installs and legacy Circle upgrades: run the whole file as the project owner.
+-- Current Friend Circle installs: run only from the GLOBAL UPGRADE marker to EOF.
 begin;
 create schema if not exists circle_guard;
 revoke all on schema circle_guard from public, anon, authenticated;
@@ -81,6 +82,8 @@ create policy close_week on public.circle_results for insert to anon with check 
 
 -- Serialize competing creates and joins. Keep failed invite attempts out of the public API.
 create table if not exists circle_guard.attempts (bucket bytea primary key, expires timestamptz, hits integer);
+alter table circle_guard.attempts enable row level security;
+revoke all on circle_guard.attempts from public,anon,authenticated;
 create or replace function circle_guard.membership() returns trigger language plpgsql
 security definer set search_path='' as $$
 declare
@@ -164,6 +167,178 @@ begin
 end $$;
 create or replace trigger trim_history after insert on public.circle_distances
   for each statement execute function circle_guard.expire();
+
+commit;
+
+-- GLOBAL UPGRADE
+-- Standalone for the current REST schema. No Circle policies, triggers or scores are replaced.
+begin;
+-- The existing membership trigger and the new RPC run as the table owner.
+-- No API role needs direct access to rate-limit counters.
+alter table circle_guard.attempts enable row level security;
+revoke all on circle_guard.attempts from public,anon,authenticated;
+create index if not exists attempt_expiry on circle_guard.attempts(expires);
+
+-- Global Leaderboard. Only the API below can access these private tables.
+create table if not exists circle_guard.global_players (
+  player text primary key,
+  username text not null check(username ~ '^[A-Za-z0-9_.-]{2,24}$'),
+  country text not null,
+  joined date not null
+);
+-- One row per week. Each set bit acknowledges a completed local date (Sunday = bit 0).
+-- No second copy of individual daily distances or app-level statistics.
+create table if not exists circle_guard.global_scores (
+  week date not null,
+  player text references circle_guard.global_players on delete cascade,
+  entry bigint generated always as identity,
+  days integer not null check(days between 1 and 127),
+  total bigint not null check(total >= 0),
+  synced timestamptz not null,
+  review boolean not null default false,
+  final_rank bigint,
+  primary key (player,week)
+);
+create index if not exists global_order on circle_guard.global_scores(week,total desc,entry);
+create index if not exists global_unfrozen on circle_guard.global_scores(week) where final_rank is null;
+alter table circle_guard.global_players enable row level security;
+alter table circle_guard.global_scores enable row level security;
+revoke all on circle_guard.global_players,circle_guard.global_scores from public,anon,authenticated;
+
+-- Freeze on first access after Tuesday 00:00 UTC. Also run before a departure,
+-- so deleting a participant never renumbers published results.
+create or replace function circle_guard.freeze_global(w date) returns void
+language plpgsql set search_path='' as $$
+begin
+  if (clock_timestamp() at time zone 'UTC')::date < w+9 or
+     not exists(select from circle_guard.global_scores where week=w and final_rank is null) then return; end if;
+  perform pg_advisory_xact_lock(41827,w-date '2000-01-01');
+  with places as (
+    select player,row_number() over(order by total desc,entry) as n
+    from circle_guard.global_scores where week=w
+  )
+  update circle_guard.global_scores s set final_rank=p.n from places p
+    where s.week=w and s.final_rank is null and s.player=p.player;
+end $$;
+
+create or replace function public.global_leaderboard(
+  operation text, display_name text default null, country_code text default null,
+  score_day date default null, distance_um bigint default null,
+  target_week date default null, page_offset integer default 0
+) returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  uid text := circle_guard.device();
+  today date := circle_guard.today();
+  utc_now timestamp := clock_timestamp() at time zone 'UTC';
+  current_sunday date := utc_now::date - extract(dow from utc_now)::int;
+  w date := coalesce(target_week,current_sunday);
+  closed boolean;
+  me circle_guard.global_players%rowtype;
+  bitmask int;
+  payload jsonb;
+  hits_now int;
+  headers jsonb := current_setting('request.headers',true)::jsonb;
+  bucket_id bytea;
+  device_bucket bytea;
+  network text := coalesce(headers->>'cf-connecting-ip',headers->>'x-real-ip',
+                          split_part(headers->>'x-forwarded-for',',',1));
+begin
+  if uid is null or operation is null or operation not in ('join','profile','leave','submit','read') then
+    return '{"error":"unauthorized"}';
+  end if;
+  -- Short-lived, separate network and installation budgets. Leave is always available.
+  if operation <> 'leave' then
+    device_bucket := sha256(convert_to('global:'||uid||date_trunc('minute',utc_now)::text,'UTF8'));
+    foreach bucket_id in array array[
+      device_bucket,
+      sha256(convert_to('network:'||coalesce(network,uid)||date_trunc('minute',utc_now)::text,'UTF8'))
+    ] loop
+      insert into circle_guard.attempts as a values(bucket_id,now()+interval '2 minutes',1)
+      on conflict(bucket) do update set hits=a.hits+1 returning hits into hits_now;
+      if hits_now > (case when bucket_id=device_bucket
+                          then 60 else 600 end) then return '{"error":"limit"}'; end if;
+    end loop;
+    if random()<0.02 then delete from circle_guard.attempts where expires<now(); end if;
+  end if;
+  if operation <> 'read' then perform pg_advisory_xact_lock(41828,hashtext(uid)); end if;
+  select * into me from circle_guard.global_players where player=uid;
+  if operation='leave' then
+    for w in select week from circle_guard.global_scores where player=uid and final_rank is null order by week
+    loop perform circle_guard.freeze_global(w); end loop;
+    delete from circle_guard.global_players where player=uid;
+    return '{"ok":true}';
+  end if;
+  if operation<>'join' and me.player is null then return '{"error":"missing"}'; end if;
+
+  if operation in ('join','submit') and (today is null or today not between
+      (utc_now-interval '12 hours')::date and (utc_now+interval '14 hours')::date)
+    then return '{"error":"clock"}'; end if;
+  if operation in ('join','profile') then
+    -- ISO 3166-1 alpha-2, generated from java.util.Locale.getISOCountries().
+    if display_name is null or display_name !~ '^[A-Za-z0-9_.-]{2,24}$'
+       or country_code is null or country_code <> all(string_to_array(
+       'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' '))
+      then return '{"error":"profile"}'; end if;
+    insert into circle_guard.global_players values(uid,display_name,country_code,today)
+      on conflict(player) do update set username=excluded.username,country=excluded.country
+      returning * into me;
+    return jsonb_build_object('joined',me.joined);
+  end if;
+
+  if operation='submit' then
+    if score_day is null or not isfinite(score_day) or score_day>=today or score_day<me.joined
+       or distance_um is null or distance_um<0 then return '{"error":"invalid"}'; end if;
+    w := score_day-extract(dow from score_day)::int;
+    perform pg_advisory_xact_lock_shared(41827,w-date '2000-01-01');
+    if (clock_timestamp() at time zone 'UTC')::date >= w+9 then return '{"expired":true}'; end if;
+    -- Same corruption guard as Circle (one million km/day). Flag >1 m/s averaged
+    -- over 24 hours for review without automatically excluding the score.
+    if distance_um>1000000000000000 then return '{"error":"invalid"}'; end if;
+    bitmask := 1 << (score_day-w);
+    insert into circle_guard.global_scores as s(week,player,days,total,synced,review)
+      values(w,uid,bitmask,distance_um,clock_timestamp(),distance_um>86400000000)
+      on conflict(player,week) do update set days=s.days|excluded.days,
+        total=s.total+excluded.total,synced=excluded.synced,review=s.review or excluded.review
+      where (s.days & excluded.days)=0 and s.final_rank is null;
+    return '{"ok":true}';
+  end if;
+
+  if w is null or not isfinite(w) or extract(dow from w)<>0 or w>current_sunday
+     or page_offset is null or page_offset<0 or page_offset%25<>0 then return '{"error":"invalid"}'; end if;
+  closed := utc_now::date>=w+9;
+  if w<current_sunday and not closed then
+    return jsonb_build_object('week',w,'pending',true);
+  end if;
+  if closed then perform circle_guard.freeze_global(w); end if;
+
+  -- Fetch only the requested page, podium and personal row from the ordering index.
+  with slice as (
+    select * from circle_guard.global_scores where week=w
+      order by total desc,entry limit 25 offset page_offset
+  ), podium as (
+    select * from circle_guard.global_scores where week=w order by total desc,entry limit 3
+  ), chosen as (
+    select 'rows' as part,player,total,coalesce(final_rank,page_offset+row_number() over(order by total desc,entry)) as place from slice
+    union all
+    select 'top',player,total,coalesce(final_rank,row_number() over(order by total desc,entry)) from podium
+    union all
+    select 'mine',s.player,s.total,coalesce(s.final_rank,1+(select count(*) from circle_guard.global_scores x
+      where x.week=w and (x.total>s.total or (x.total=s.total and x.entry<s.entry))))
+    from circle_guard.global_scores s where s.week=w and s.player=uid
+  ), ranked as (
+    select part,place,jsonb_build_object('rank',place,'name',p.username,'country',p.country,'distance',c.total) as item
+      from chosen c join circle_guard.global_players p using(player)
+  )
+  select jsonb_build_object('week',w,'final',closed,'checked',floor(extract(epoch from clock_timestamp())*1000)::bigint,
+    'count',(select count(*) from circle_guard.global_scores where week=w),
+    'rows',coalesce(jsonb_agg(item order by place) filter(where part='rows'),'[]'::jsonb),
+    'top',coalesce(jsonb_agg(item order by place) filter(where part='top' and place<=3),'[]'::jsonb),
+    'mine',(select item from ranked where part='mine')) into payload from ranked;
+  return payload;
+end $$;
+
+revoke all on function public.global_leaderboard(text,text,text,date,bigint,date,integer) from public,anon,authenticated;
+grant execute on function public.global_leaderboard(text,text,text,date,bigint,date,integer) to anon;
 
 notify pgrst, 'reload schema';
 commit;

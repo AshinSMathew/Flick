@@ -27,7 +27,7 @@ internal class CircleRest(private val endpoint: String, private val key: String,
         .joinToString("") { "%02x".format(it) }
 
     private fun request(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST",
-                        ignoreDuplicates: Boolean = false): List<JSONObject> {
+                        ignoreDuplicates: Boolean = false, rpc: Boolean = false): List<JSONObject> {
         val http = URL("$endpoint/rest/v1/$path").openConnection() as HttpsURLConnection
         try {
             http.connectTimeout = 10000
@@ -40,7 +40,7 @@ internal class CircleRest(private val endpoint: String, private val key: String,
             http.setRequestProperty("x-circle-day", today.toString())
             if (body != null) {
                 http.setRequestProperty("Content-Type", "application/json")
-                http.setRequestProperty("Prefer", if (ignoreDuplicates)
+                if (!rpc) http.setRequestProperty("Prefer", if (ignoreDuplicates)
                     "resolution=ignore-duplicates,return=minimal" else "return=minimal")
                 http.doOutput = true
                 http.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -51,6 +51,11 @@ internal class CircleRest(private val endpoint: String, private val key: String,
                     .firstOrNull { error.contains("circle_$it") }
                 throw CircleError(reason ?: if (http.responseCode == 409) "conflict" else "server")
             }
+            if (rpc) {
+                val value = JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+                if (value.has("error")) throw CircleError(value.getString("error"))
+                return listOf(value)
+            }
             if (method != "GET") return emptyList()
             val rows = JSONArray(http.inputStream.bufferedReader().use { it.readText() })
             return List(rows.length()) { rows.getJSONObject(it) }
@@ -58,6 +63,9 @@ internal class CircleRest(private val endpoint: String, private val key: String,
             http.disconnect()
         }
     }
+
+    fun global(operation: String, args: JSONObject = JSONObject()): JSONObject =
+        request("rpc/global_leaderboard", args.put("operation", operation), rpc = true).single()
 
     private fun members() = request("circle_members?select=id,username,code,joined,circle_name&order=id").map {
         Member(it.getString("id"), it.getString("username"), it.getString("code"),
