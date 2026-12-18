@@ -16,7 +16,7 @@ import java.time.LocalDate
 @Config(sdk = [34], application = Application::class, qualifiers = "w320dp-h640dp")
 class GlobalUiTest {
     @get:Rule val compose = createComposeRule()
-    private val week = LocalDate.of(2026, 12, 13)
+    private val week = LocalDate.of(2026, 12, 20)
     private val leaders = (1L..25L).map {
         PublicRank(it, "Player$it", "IN", 30_000_000_000L-it)
     }
@@ -26,7 +26,7 @@ class GlobalUiTest {
     @Test fun personalRankStaysVisibleOnSmallScreen() {
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                GlobalContent(week, week, page, false, null, false, false, {}, {}, {}, {})
+                GlobalContent(week, week, page, false, null, false, false, {}, {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("#128").assertIsDisplayed()
@@ -42,12 +42,31 @@ class GlobalUiTest {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme()) {
                 GlobalContent(week, week, page.copy(mine=null), false, null, false, false,
-                    {}, {}, { pressed = true }, {})
+                    {}, {}, { pressed = true }, {}, {})
             }
         }
         compose.onNodeWithText("Your ranking will appear after your first daily update.").assertIsDisplayed()
         compose.onNodeWithText("Last week’s results").performClick()
         assertTrue(pressed)
+    }
+
+    @Test fun hallShowsFinalWinnerAndCountry() {
+        compose.setContent {
+            MaterialTheme {
+                val show = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                GlobalContent(week, week, page, false, null, false, false, {}, {}, {}, {}, { show.value = true })
+                if (show.value) HallOfFame({ listOf(WeeklyWinner(week.minusWeeks(1), "Alex", "IN")) }) {
+                    show.value = false
+                }
+            }
+        }
+        compose.onNodeWithText("Week 2").assertIsDisplayed()
+        compose.onNodeWithText("Hall of Fame").performClick()
+        compose.onNodeWithText("Week 1").assertIsDisplayed()
+        compose.onNodeWithText("Alex").assertIsDisplayed()
+        compose.onNodeWithText("India", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithText("Alex").assertDoesNotExist()
     }
 
     @Test fun chooseAndChangeCountry() {
@@ -69,7 +88,7 @@ class GlobalUiTest {
         compose.setContent {
             MaterialTheme {
                 val confirm = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                GlobalContent(week, week, page, false, null, false, false, {}, { confirm.value = true }, {}, {})
+                GlobalContent(week, week, page, false, null, false, false, {}, { confirm.value = true }, {}, {}, {})
                 if (confirm.value) LeaveConfirmation({ confirm.value = false }) { left = true }
             }
         }

@@ -205,6 +205,25 @@ alter table circle_guard.global_players enable row level security;
 alter table circle_guard.global_scores enable row level security;
 revoke all on circle_guard.global_players,circle_guard.global_scores from public,anon,authenticated;
 
+-- One public result per completed week. Keep the winning profile as it was
+-- at finalization, independently of later profile edits or score retention.
+create table if not exists circle_guard.global_winners (
+  week date primary key,
+  player text references circle_guard.global_players,
+  username text,
+  country text,
+  check ((player is null) = (username is null) and (player is null) = (country is null))
+);
+alter table circle_guard.global_winners enable row level security;
+revoke all on circle_guard.global_winners from public,anon,authenticated;
+create index if not exists global_winner_player on circle_guard.global_winners(player);
+
+-- Recover already published first places without promoting runners-up.
+insert into circle_guard.global_winners(week,player,username,country)
+select s.week,s.player,p.username,p.country from circle_guard.global_scores s
+join circle_guard.global_players p using(player) where s.final_rank=1
+on conflict(week) do nothing;
+
 -- Freeze on first access after Tuesday 00:00 UTC. Also run before a departure,
 -- so deleting a participant never renumbers published results.
 create or replace function circle_guard.freeze_global(w date) returns void
@@ -219,6 +238,10 @@ begin
   )
   update circle_guard.global_scores s set final_rank=p.n from places p
     where s.week=w and s.final_rank is null and s.player=p.player;
+  insert into circle_guard.global_winners(week,player,username,country)
+  select w,s.player,p.username,p.country from circle_guard.global_scores s
+  join circle_guard.global_players p using(player) where s.week=w and s.final_rank=1
+  on conflict(week) do nothing;
 end $$;
 
 create or replace function public.global_leaderboard(
@@ -243,7 +266,7 @@ declare
   network text := coalesce(headers->>'cf-connecting-ip',headers->>'x-real-ip',
                           split_part(headers->>'x-forwarded-for',',',1));
 begin
-  if uid is null or operation is null or operation not in ('join','profile','leave','submit','read') then
+  if uid is null or operation is null or operation not in ('join','profile','leave','submit','read','hall') then
     return '{"error":"unauthorized"}';
   end if;
   -- Short-lived, separate network and installation budgets. Leave is always available.
@@ -260,11 +283,30 @@ begin
     end loop;
     if random()<0.02 then delete from circle_guard.attempts where expires<now(); end if;
   end if;
+  -- Visitors can see only finalized winners, without enrolling or reading member data.
+  if operation='hall' then
+    if page_offset is null or page_offset<0 or page_offset%25<>0 then return '{"error":"invalid"}'; end if;
+    for w in select distinct week from circle_guard.global_scores
+      where final_rank is null and week <= utc_now::date-9 order by week
+    loop perform circle_guard.freeze_global(w); end loop;
+    select jsonb_build_object('winners',coalesce(jsonb_agg(
+        jsonb_build_object('week',week,'name',username,'country',country) order by week desc
+      ),'[]'::jsonb)) into payload
+    -- Week 1 starts with the v1.3.0 launch week. Row 26 signals another page.
+    from (select week,username,country from circle_guard.global_winners
+          where week between date '2026-12-13' and utc_now::date-9
+          order by week desc limit 26 offset page_offset) winners;
+    return payload;
+  end if;
   if operation <> 'read' then perform pg_advisory_xact_lock(41828,hashtext(uid)); end if;
   select * into me from circle_guard.global_players where player=uid;
-  if operation='leave' then
-    for w in select week from circle_guard.global_scores where player=uid and final_rank is null order by week
+  if me.player is not null and operation in ('join','profile','leave') then
+    for w in select week from circle_guard.global_scores where player=uid
+      and final_rank is null and week<=utc_now::date-9 order by week
     loop perform circle_guard.freeze_global(w); end loop;
+  end if;
+  if operation='leave' then
+    update circle_guard.global_winners set player=null,username=null,country=null where player=uid;
     delete from circle_guard.global_players where player=uid;
     return '{"ok":true}';
   end if;
@@ -339,6 +381,46 @@ end $$;
 
 revoke all on function public.global_leaderboard(text,text,text,date,bigint,date,integer) from public,anon,authenticated;
 grant execute on function public.global_leaderboard(text,text,text,date,bigint,date,integer) to anon;
+
+-- Run independently of phone uploads. Global results close on Tuesday (Sunday + 9).
+-- Retain the full standings for 30 days after that cutoff, including late uploads.
+create or replace function circle_guard.retire_scores() returns void
+language plpgsql security invoker set search_path='' as $$
+declare
+  today_utc date := (now() at time zone 'UTC')::date;
+  w date;
+begin
+  -- Finalize even if nobody opens the leaderboard. The archive and purge share
+  -- one transaction, so an archive failure cannot lose a week's standings.
+  for w in select distinct week from circle_guard.global_scores
+    where final_rank is null and week <= today_utc - 9 order by week
+  loop
+    perform circle_guard.freeze_global(w);
+  end loop;
+
+  -- A winner who left before the Hall upgrade may already be absent.
+  -- Preserve that week anonymously rather than awarding it to second place.
+  insert into circle_guard.global_winners(week)
+  select s.week from circle_guard.global_scores s
+  where s.week <= today_utc - 9 - 30
+    and not exists (select 1 from circle_guard.global_winners h where h.week=s.week)
+  group by s.week having count(s.final_rank)=count(*) and min(s.final_rank)>1
+  on conflict(week) do nothing;
+
+  delete from circle_guard.global_scores s
+  using circle_guard.global_winners h
+  where s.week=h.week and s.week <= today_utc - 9 - 30 and s.final_rank is not null;
+
+  -- Match the existing Circle upload trigger even during inactive periods.
+  delete from public.circle_distances where day < today_utc - 14;
+  delete from public.circle_results where week_start < today_utc - 14;
+  delete from circle_guard.attempts where expires <= now();
+end $$;
+revoke all on function circle_guard.retire_scores() from public,anon,authenticated;
+
+-- Supabase Cron replaces a job of the same name when this upgrade is rerun.
+create extension if not exists pg_cron with schema pg_catalog;
+select cron.schedule('flick-retire-scores', '15 0 * * *', 'select circle_guard.retire_scores()');
 
 notify pgrst, 'reload schema';
 commit;

@@ -25,10 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anonymous.flick.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.time.*
-import java.time.format.DateTimeFormatter
-import java.util.Date
 
 internal fun globalDistance(um: Long) = if (um < 1_000_000_000L) "%.2f m".format(um / 1e6)
     else "%.2f km".format(um / 1e9)
@@ -50,8 +47,10 @@ internal fun GlobalScreen(board: GlobalBoard, username: String, code: String, to
         }
         return
     }
+    var hall by rememberSaveable { mutableStateOf(false) }
+    if (hall) HallOfFame(board::winners) { hall = false }
     if (player == null) {
-        GlobalForm(board, username, code) { joined = true }
+        GlobalForm(board, username, code, { hall = true }) { joined = true }
         return
     }
     var current by remember { mutableStateOf(utcWeek()) }
@@ -97,16 +96,16 @@ internal fun GlobalScreen(board: GlobalBoard, username: String, code: String, to
     }
     GlobalContent(week, current, page, loading, error, joined, board.pending(today),
         { refresh++ }, { confirm = true }, { select(if (week == current) current.minusWeeks(1).toString() else null) },
-        { offset = it; refresh++ })
+        { offset = it; refresh++ }, { hall = true })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage?, loading: Boolean,
     error: String?, joined: Boolean, syncPending: Boolean, refresh: () -> Unit,
-    leave: () -> Unit, switchWeek: () -> Unit, paginate: (Int) -> Unit) {
+    leave: () -> Unit, switchWeek: () -> Unit, paginate: (Int) -> Unit, hall: () -> Unit) {
     val active = week == current
-    val date = DateTimeFormatter.ofPattern("d MMM")
+    val number = weekNumber(week)
     val scroll = rememberLazyListState()
     LaunchedEffect(week, data?.offset) { scroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
@@ -118,13 +117,22 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
         PullToRefreshBox(isRefreshing = loading && data != null, onRefresh = refresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(vertical = 10.dp)) {
                 item {
-                    Section("${if (active) "This week" else if (data?.final == true) "Final results" else "Results"} · ${week.format(date)} – ${week.plusDays(6).format(date)}")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            Section("Week $number" + if (data?.final == true) " - Final" else "")
+                        }
+                        TextButton(hall) { Text("Hall of Fame") }
+                    }
                     if (active) Body("Daily uploads after local midnight")
                     if (data != null && data.checked > 0) {
-                        Body("Updated " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(data.checked)))
+                        val days = Duration.between(Instant.ofEpochMilli(data.checked), Instant.now()).toDays()
+                        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                            .format(java.util.Date(data.checked))
+                        Body(if (days > 0) "Updated $days day" + (if (days == 1L) "" else "s") + " ago"
+                            else "Updated at $time")
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(switchWeek, contentPadding = PaddingValues(0.dp)) {
+                        if (!active || number > 1) TextButton(switchWeek, contentPadding = PaddingValues(0.dp)) {
                             Text(if (active) "Last week’s results" else "This week")
                         }
                         TextButton(refresh, enabled = !loading, contentPadding = PaddingValues(0.dp)) { Text("Refresh") }
@@ -171,6 +179,56 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
             }
         }
     }
+}
+
+@Composable
+internal fun HallOfFame(load: suspend (Int) -> List<WeeklyWinner>, close: () -> Unit) {
+    var offset by rememberSaveable { mutableIntStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
+    var rows by remember(offset, retry) { mutableStateOf<List<WeeklyWinner>?>(null) }
+    var error by remember(offset, retry) { mutableStateOf<String?>(null) }
+    LaunchedEffect(offset, retry) {
+        try { rows = load(offset) }
+        catch (e: Exception) { error = e.globalMessage() }
+    }
+    AlertDialog(onDismissRequest = close, title = { Text("Hall of Fame") },
+        confirmButton = { TextButton(close) { Text("Close") } },
+        text = {
+            val winners = rows
+            Column(Modifier.fillMaxWidth()) {
+                when {
+                    error != null -> {
+                        Body(error.orEmpty())
+                        TextButton({ retry++ }) { Text("Retry") }
+                    }
+                    winners == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    winners.isEmpty() -> Body("Weekly winners will appear here once results are final.")
+                    else -> LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                        items(winners.take(PAGE_SIZE), key = { it.week.toEpochDay() }) { winner ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Week " + weekNumber(winner.week), color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelLarge)
+                                Column(Modifier.weight(1f)) {
+                                    Text(winner.name ?: "Former member", fontWeight = FontWeight.SemiBold)
+                                    winner.country?.let { country(it) }?.let { place ->
+                                        Body(place.flag + "  " + place.name)
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+                if (winners != null && (offset > 0 || winners.size > PAGE_SIZE)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton({ offset -= PAGE_SIZE }, enabled = offset > 0) { Text("Newer") }
+                        TextButton({ offset += PAGE_SIZE }, enabled = winners.size > PAGE_SIZE) { Text("Older") }
+                    }
+                }
+            }
+        })
 }
 
 @Composable

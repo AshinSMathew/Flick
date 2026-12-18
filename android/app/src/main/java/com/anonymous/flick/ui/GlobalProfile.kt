@@ -77,7 +77,7 @@ internal fun CountryDropdown(code: String, select: (String) -> Unit) {
 }
 
 @Composable
-internal fun GlobalForm(board: GlobalBoard, username: String, code: String, joined: () -> Unit) {
+internal fun GlobalForm(board: GlobalBoard, username: String, code: String, hall: () -> Unit, joined: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -103,6 +103,7 @@ internal fun GlobalForm(board: GlobalBoard, username: String, code: String, join
             }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && code.isNotEmpty()) {
                 Text("Join Global Leaderboard")
             }
+            OutlinedButton(hall, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Hall of Fame") }
         }
     }
 }

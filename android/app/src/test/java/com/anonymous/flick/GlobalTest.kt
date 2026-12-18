@@ -20,6 +20,12 @@ class GlobalTest {
         assertTrue(countriesMatching("unknown country").isEmpty())
     }
 
+    @Test fun weeksContinueAcrossYears() {
+        assertEquals(1L, weekNumber(LocalDate.parse("2026-12-19")))
+        assertEquals(2L, weekNumber(LocalDate.parse("2026-12-20")))
+        assertEquals(4L, weekNumber(LocalDate.parse("2027-01-03")))
+    }
+
     @Test fun lateSaturdayAndDateLine() {
         val start = LocalDate.parse("2026-12-13")
         assertEquals(Instant.parse("2026-12-22T00:00:00Z"), start.cutoff())

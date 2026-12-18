@@ -23,6 +23,12 @@ private const val ALERT = "global-result"
 private const val REMOVE = "global-remove"
 internal const val PAGE_SIZE = 25
 
+// Sunday of the Global Leaderboard launch (v1.3.0). Never reset at New Year.
+private val launchWeek = LocalDate.of(2026, 12, 13)
+internal fun weekNumber(week: LocalDate) =
+    java.time.temporal.ChronoUnit.WEEKS.between(launchWeek, week.weekStart()) + 1
+internal data class WeeklyWinner(val week: LocalDate, val name: String?, val country: String?)
+
 internal data class PublicRank(val rank: Long, val name: String, val country: String, val distance: Long)
 internal data class GlobalPage(
     val week: LocalDate, val offset: Int, val checked: Long, val final: Boolean, val pending: Boolean,
@@ -59,8 +65,21 @@ internal class GlobalBoard(private val app: FlickApp) {
 
     // Circle membership keys are independent and disappear on leave. Use the same
     // credential scheme with a separate scope, never send a circle code to Global.
-    private fun client() = CircleRest(BuildConfig.SUPABASE_URL.trimEnd('/'),
-        BuildConfig.SUPABASE_PUBLISHABLE_KEY, checkNotNull(prefs.getString("device", null)), LocalDate.now())
+    private fun client(key: String = checkNotNull(prefs.getString("device", null))) =
+        CircleRest(BuildConfig.SUPABASE_URL.trimEnd('/'), BuildConfig.SUPABASE_PUBLISHABLE_KEY, key, LocalDate.now())
+
+    // Public requests use a session key, without creating a membership.
+    private val visitorKey by lazy { UUID.randomUUID().toString() }
+    suspend fun winners(offset: Int) = withContext(Dispatchers.IO) {
+        val rows = client(visitorKey).global("hall", JSONObject().put("page_offset", offset))
+            .getJSONArray("winners")
+        List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            WeeklyWinner(LocalDate.parse(row.getString("week")),
+                if (row.isNull("name")) null else row.getString("name"),
+                if (row.isNull("country")) null else row.getString("country"))
+        }
+    }
 
     suspend fun join(username: String, country: String) = withContext(Dispatchers.IO) {
         lock.withLock {
