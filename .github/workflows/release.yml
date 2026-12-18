@@ -21,6 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Validate tag and calculate Android version
@@ -67,6 +68,7 @@ jobs:
             if (code > 2100000000) throw Error('Android version code limit reached')
             core.setOutput('version', version)
             core.setOutput('code', code)
+            core.setOutput('previous', latest?.tag_name || '')
 
       - uses: actions/setup-java@v4
         with:
@@ -111,6 +113,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           CODE: ${{ steps.version.outputs.code }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -129,8 +132,36 @@ jobs:
             const apk = fs.readFileSync('Flick.apk')
             if (!apk.length || apk.length > 256 * 1024 * 1024) throw Error('Invalid APK size')
             const digest = data => createHash('sha256').update(data).digest('hex')
-            const { data: generated } = await api.generateReleaseNotes({ ...repo, tag_name: tag })
-            const changelog = generated.body.trim() || 'Flick ' + tag
+            // Start at the last published release so a failed tag never hides changes.
+            const { execFileSync } = require('node:child_process')
+            const previous = process.env.PREVIOUS_TAG
+            const range = previous ? 'refs/tags/' + previous + '..HEAD' : 'HEAD'
+            const log = execFileSync('git', ['log', '--no-merges', '--format=%s', range, '--'],
+              { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+            const groups = {
+              '⚠️ Breaking Changes': new Set(),
+              '✨ New Features': new Set(),
+              '🐛 Bug Fixes': new Set(),
+              '⚡ Improvements': new Set(),
+              'Other Changes': new Set(),
+            }
+            for (const subject of log.split(/\r?\n/)) {
+              const match = subject.match(/^(\w+)(?:\([^)]+\))?(!)?:\s+(.+)$/)
+              const type = match?.[1].toLowerCase()
+              const title = match?.[2] ? '⚠️ Breaking Changes'
+                : type === 'feat' ? '✨ New Features'
+                : type === 'fix' ? '🐛 Bug Fixes'
+                : ['perf', 'refactor', 'style'].includes(type) ? '⚡ Improvements'
+                : 'Other Changes'
+              const message = (match?.[3] || subject).trim()
+              if (!message) continue
+              const text = message[0].toUpperCase() + message.slice(1)
+              groups[title].add('- ' + text.replace(/[\\`*_<>\[\]]/g, '\\$&'))
+            }
+            const sections = Object.entries(groups)
+              .filter(([, items]) => items.size)
+              .map(([title, items]) => '### ' + title + '\n' + [...items].join('\n'))
+            const changelog = sections.length ? "## What's New\n\n" + sections.join('\n\n') : 'Flick ' + tag
             const update = {
               versionCode: entry.versionCode, versionName: entry.versionName,
               apkUrl: 'https://github.com/' + repo.owner + '/' + repo.repo + '/releases/download/' + tag + '/Flick.apk',
