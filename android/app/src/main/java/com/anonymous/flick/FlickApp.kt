@@ -5,12 +5,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
+import android.util.Log
 import androidx.room.Room
 import com.anonymous.flick.data.Preferences
 import com.anonymous.flick.data.FlickDatabase
 import com.anonymous.flick.data.ScrollStatsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -48,6 +53,16 @@ class FlickApp : Application() {
     override fun onCreate() {
         super.onCreate()
         scheduleUploads()
+        if (circle.configured) {
+            // Process lifetime only. WorkManager still handles a stopped process or reboot.
+            try {
+                getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                    UploadConnectivity { scope.launch { recoverUploads() } }
+                )
+            } catch (e: RuntimeException) {
+                Log.w("Flick", "Network callback unavailable, using scheduled uploads", e)
+            }
+        }
         scope.launch { limitNotifier.monitor() }
         scope.launch {
             val local = preferences.state.mapNotNull { settings ->
@@ -59,7 +74,8 @@ class FlickApp : Application() {
         listen(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 refreshDay()
-                if (intent.action != Intent.ACTION_SCREEN_ON) scheduleUploads(reset = true)
+                if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED)
+                    scheduleUploads(reset = true)
                 scheduleMidnight()
             }
         }, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
@@ -70,6 +86,29 @@ class FlickApp : Application() {
     private fun scheduleUploads(reset: Boolean = false) {
         circle.schedule(reset)
         global.schedule(reset)
+    }
+
+    // A validated connection can return while WorkManager is backing off. Use
+    // the same locked upload path without cancelling its durable retry.
+    internal fun recoverUploads() {
+        refreshDay()
+        val day = today.value
+        fun recover(sync: suspend () -> Unit, ensureScheduled: () -> Unit) {
+            scope.launch {
+                try {
+                    sync()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    ensureScheduled()
+                }
+            }
+        }
+        if (global.pending(day)) recover({ global.sync() }, { global.schedule() })
+        for (member in circle.joined.value) {
+            val account = circle.account(member.key)
+            if (account.pending(day)) recover({ account.sync() }, { account.schedule() })
+        }
     }
 
     private fun scheduleMidnight() {
@@ -88,8 +127,28 @@ class FlickApp : Application() {
         if (day != today.value) {
             today.value = day
             stats.selectDay(day.toString())
-            scheduleUploads(reset = true)
+            scheduleUploads()
         }
+    }
+}
+
+// Android can announce Wi-Fi before it has internet (for example, a sign-in portal).
+// Ignore repeated capability updates until connectivity is lost or the network changes.
+internal class UploadConnectivity(private val online: () -> Unit) : ConnectivityManager.NetworkCallback() {
+    private var validated: Network? = null
+
+    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+            if (network != validated) {
+                validated = network
+                online()
+            }
+        } else if (validated == network) validated = null
+    }
+
+    override fun onLost(network: Network) {
+        if (validated == network) validated = null
     }
 }
 

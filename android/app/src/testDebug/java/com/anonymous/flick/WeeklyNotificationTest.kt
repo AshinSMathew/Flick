@@ -3,6 +3,7 @@ package com.anonymous.flick
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,10 +11,55 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34], application=Application::class)
 class WeeklyNotificationTest {
+    @Test fun offlineMidnightUploadsOnlyCompletedDaysWhenInternetReturns() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val yesterday = LocalDate.parse("2026-12-19")
+        var day = yesterday
+        val accounts = listOf("circle-a", "circle-b", "global").map {
+            app.getSharedPreferences(it, Context.MODE_PRIVATE).apply {
+                edit().putString("next", yesterday.toString()).commit()
+            }
+        }
+        val wifi = ShadowNetwork.newInstance(1)
+        val mobile = ShadowNetwork.newInstance(2)
+        val portal = ShadowNetworkCapabilities.newInstance()
+        shadowOf(portal).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val online = ShadowNetworkCapabilities.newInstance()
+        shadowOf(online).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(online).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val uploads = mutableListOf<Pair<LocalDate, Long>>()
+        var connections = 0
+        val callback = UploadConnectivity {
+            connections++
+            accounts.filter { it.uploadDue(day) }.forEach { prefs ->
+                kotlinx.coroutines.runBlocking {
+                    replayCompleted(prefs, day, 7, { 1234L }) { date, total -> uploads.add(date to total) }
+                }
+            }
+        }
+        callback.onCapabilitiesChanged(mobile, online)
+        callback.onLost(mobile)
+        day = yesterday.plusDays(1)
+        callback.onCapabilitiesChanged(wifi, portal)
+        assertTrue(uploads.isEmpty())
+        callback.onCapabilitiesChanged(wifi, online)
+        callback.onCapabilitiesChanged(wifi, online)
+        assertEquals(2, connections)
+        assertEquals(List(3) { yesterday to 1234L }, uploads)
+        callback.onLost(wifi)
+        callback.onCapabilitiesChanged(mobile, online)
+        assertEquals(3, connections)
+        assertEquals(3, uploads.size)
+        assertTrue(accounts.none { it.uploadDue(day) })
+    }
+
     @Test fun resumesInterruptedUploads() = kotlinx.coroutines.runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val start = java.time.LocalDate.parse("2026-12-19")

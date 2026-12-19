@@ -61,7 +61,7 @@ internal class GlobalBoard(private val app: FlickApp) {
     val removing = MutableStateFlow(prefs.getBoolean("removing", false))
     val revision = MutableStateFlow(0)
     val configured get() = app.circle.configured
-    fun pending(today: LocalDate) = prefs.getString("next", null)?.let { LocalDate.parse(it) < today } == true
+    fun pending(today: LocalDate) = configured && prefs.uploadDue(today)
 
     // Circle membership keys are independent and disappear on leave. Use the same
     // credential scheme with a separate scope, never send a circle code to Global.
@@ -187,12 +187,17 @@ internal class GlobalBoard(private val app: FlickApp) {
                 return@withLock
             }
             if (profile.value == null) return@withLock
+            val today = LocalDate.now()
+            if (!pending(today)) {
+                schedule(reset = true)
+                return@withLock
+            }
             val rest = client()
-            app.uploadCompleted(prefs, LocalDate.now(), history = 10) { day, distance ->
+            app.uploadCompleted(prefs, today, history = 10) { day, distance ->
                 rest.global("submit", JSONObject().put("score_day", day.toString()).put("distance_um", distance))
             }
             revision.value++
-            schedule(reset = true)
+            schedule()
         }
     }
 

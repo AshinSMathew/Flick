@@ -1,6 +1,7 @@
 package com.anonymous.flick
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.NotificationChannel
@@ -23,6 +24,9 @@ internal class CircleError(val reason: String) : Exception(reason)
 
 internal fun pendingDays(next: LocalDate, today: LocalDate, history: Long = 7): List<LocalDate> =
     (history downTo 1L).map { today.minusDays(it) }.filter { it >= next }
+
+internal fun SharedPreferences.uploadDue(today: LocalDate): Boolean =
+    getString("next", null)?.let { LocalDate.parse(it) < today } == true
 
 internal fun FlickApp.queueMidnight(tag: String, account: String, next: LocalDate, reset: Boolean) {
     val now = ZonedDateTime.now()
@@ -114,6 +118,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
     private val key = BuildConfig.SUPABASE_PUBLISHABLE_KEY
     val configured = endpoint.startsWith("https://") && key.startsWith("sb_publishable_")
     val active get() = prefs.contains("next")
+    fun pending(today: LocalDate) = configured && prefs.uploadDue(today)
     private fun api(today: LocalDate = LocalDate.now()): CircleRest {
         check(configured)
         val device = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
@@ -132,8 +137,9 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
 
     // Only schedule after opting in. WorkManager persists the request across reboots.
     fun schedule(reset: Boolean = false) {
-        if (!configured || !active) return
-        app.queueMidnight(tag, id, LocalDate.parse(prefs.getString("next", null)), reset)
+        if (!configured) return
+        val next = prefs.getString("next", null) ?: return
+        app.queueMidnight(tag, id, LocalDate.parse(next), reset)
     }
 
     private fun remember(me: Member) {
@@ -222,8 +228,12 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
         lock.withLock {
             if (!configured || !active) return@withLock
             val today = LocalDate.now()
+            if (!pending(today)) {
+                schedule(reset = true)
+                return@withLock
+            }
             app.uploadCompleted(prefs, today, submit = api(today)::submit)
-            schedule(reset = true)
+            schedule()
             synced.value = today
             checkWinner()
         }
