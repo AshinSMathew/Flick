@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermission()
         (application as FlickApp).apply {
-            refreshDay()
+            recoverUploads()
             limitNotifier.refreshPermission()
         }
     }

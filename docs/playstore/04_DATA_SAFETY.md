@@ -1,0 +1,27 @@
+# Data safety worksheet • 19 December 2026
+
+[MANUAL] Candidate answers for Ashin Sabu Mathew. Use the [form definitions](https://support.google.com/googleplay/android-developer/answer/10787469) across all active versions and regions. Inspect Supabase logs, processors, agreement, access control, retention and dashboard settings before certifying. An optional upload still counts as collection. Local processing alone generally does not.
+
+[MANUAL] Collects data **Yes**. In transit **Yes** for reviewed client requests (HTTPS only, platform validation). Confirm every downstream connection. Deletion requests **Yes once the site is live and staffed**. No independent security review badge. No ads or ad measurement. No dedicated login or portable credentials. Review account classification under document 12.
+
+| Status / type | Access and transmission | Purpose and choice | Retention and control |
+|---|---|---|---|
+| [MANUAL] Name / user IDs | Nickname chosen locally, transmitted if social. Declare username as User IDs. Assess Name if users provide real names. Random scoped key sent, server derives a persistent ID. Public moderation reference is separate. | Optional account management, app functionality, safety | Until leave/deletion. Winning name retained until anonymized. |
+| [MANUAL] Device or other IDs | No IMEI, Android ID or advertising ID read. Conservatively declare random per-install membership identifiers. Hall session UUID is transient but counters persist. Network metadata may be logged. | Optional authentication, security, fraud prevention | Keys private, deleted on leave or reset. Counters expire after 2 minutes or 1 hour. Check provider retention. |
+| [MANUAL] Approximate location | No sensor access. Optional country code chosen manually for Global goes off device. Treat as profile information. Confirm whether Play regards country or provider IP-based region derivation as approximate location. Do not certify No before checking. | Optional public ranking | Profile and winner snapshots. Edit in Profile, leave to remove. |
+| [N/A] Precise or background location | No permission, coordinates, geocoder, location SDK or requests | None | None |
+| [MANUAL] App activity / app interactions / other actions | Aggregate vertical distance from selected apps goes to Supabase for participants. Declare activity. Raw events, source apps and screen contents are not sent. | Optional app functionality, social comparison | Circle daily and result dates age out after 14 days. Global totals expire 30 days after finalization. Leave deletes membership scores. |
+| [MANUAL] Other user-generated content | Circle titles, codes, selected names, abuse reports, report categories, references and moderation outcome. No chat, media or free-form post feed. | Optional functionality and safety | Titles survive individual departures while other members remain. Reports purged after 90 days. Contact developer for removal requests. |
+| [PASS] Installed apps | Local launcher query, selection, event filtering and display only. No off-device inventory | Needed to choose apps | Selection in DataStore, local stats in Room. Clear or reset. |
+| [MANUAL] Email and support | No email field, sign-in or automatic email collection. User may email developer separately outside the app. Review if in-app support is added. | Voluntary support and verified deletion | Minimize correspondence, retain only through resolution or legal need. |
+| [MANUAL] Diagnostics / crashes / performance | No integrated crash SDK. Local operational warnings. Play Vitals separate. Verify host request metadata, connection IP, status, latency, logs and backup retention before answering. | Operations and security | No claim of ephemeral processing until logs verified. |
+| [PASS] Notification identifiers | Local channel, notification IDs, receipts, app-limit tags and immutable PendingIntent only. No push provider or remote token | Optional reminders and results | Receipts in private storage. Reset and Android channel controls. |
+| [N/A] Other | No collection code for financial, health or fitness, contacts, SMS, media, browsing history, files, calendar or advertising categories. Distance measures scrolling, not walking. | None | None |
+
+## Sharing and evidence
+
+[MANUAL] Public names, country, weekly totals, rank and historical winning profile are disclosed to other users. Circle peers can read membership hashes, dates, titles, usernames and daily totals. Review Google's user-initiated sharing exception separately for ongoing background sharing and archives. If the exception is not substantiated declare sharing for those categories for app functionality. Do not claim unqualified “no sharing”. Supabase is a service provider only if the actual contract and settings satisfy that exception. No sale observed.
+
+[MANUAL] Treat off-device categories above as non-ephemeral unless proven otherwise. The database persists even short-lived counters. A transiently received header does not make associated database records ephemeral. Retention is conditional on installed SQL and a healthy Cron job. Confirm policies for users of old APKs, moderation actions, backup rotation and security logs.
+
+[PASS] Source trace. tracking/FlickAccessibilityService and ScrollDetector → data/ScrollStats (Room). AppPicker → data/Preferences (DataStore). FriendCircle and GlobalBoard → CircleRest → supabase/friend_circle.sql. LimitNotifier and WinnerWorker post locally. See [security review](10_SECURITY_REVIEW.md) for SDK inventory and deployment checks.

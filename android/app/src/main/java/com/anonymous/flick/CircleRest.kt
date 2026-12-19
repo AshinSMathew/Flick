@@ -47,7 +47,7 @@ internal class CircleRest(private val endpoint: String, private val key: String,
             }
             if (http.responseCode !in 200..299) {
                 val error = http.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val reason = listOf("taken", "pending", "clock", "limit", "missing")
+                val reason = listOf("taken", "pending", "clock", "limit", "missing", "profile")
                     .firstOrNull { error.contains("circle_$it") }
                 throw CircleError(reason ?: if (http.responseCode == 409) "conflict" else "server")
             }
@@ -62,6 +62,11 @@ internal class CircleRest(private val endpoint: String, private val key: String,
         } finally {
             http.disconnect()
         }
+    }
+
+    fun report(kind: String, reference: String, reason: String, week: LocalDate? = null) {
+        request("rpc/flick_report", JSONObject().put("kind", kind).put("reference", reference)
+            .put("reason_code", reason).put("winning_week", week?.toString()), rpc = true)
     }
 
     fun global(operation: String, args: JSONObject = JSONObject()): JSONObject =

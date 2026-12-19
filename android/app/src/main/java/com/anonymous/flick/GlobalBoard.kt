@@ -27,9 +27,9 @@ internal const val PAGE_SIZE = 25
 private val launchWeek = LocalDate.of(2026, 12, 13)
 internal fun weekNumber(week: LocalDate) =
     java.time.temporal.ChronoUnit.WEEKS.between(launchWeek, week.weekStart()) + 1
-internal data class WeeklyWinner(val week: LocalDate, val name: String?, val country: String?)
+internal data class WeeklyWinner(val week: LocalDate, val name: String?, val country: String?, val reference: String = "")
 
-internal data class PublicRank(val rank: Long, val name: String, val country: String, val distance: Long)
+internal data class PublicRank(val rank: Long, val name: String, val country: String, val distance: Long, val reference: String = "")
 internal data class GlobalPage(
     val week: LocalDate, val offset: Int, val checked: Long, val final: Boolean, val pending: Boolean,
     val count: Long, val top: List<PublicRank>, val rows: List<PublicRank>, val mine: PublicRank?
@@ -42,7 +42,7 @@ internal fun resultWeek(value: String?): LocalDate? = runCatching { LocalDate.pa
 
 internal fun globalPage(json: JSONObject, offset: Int): GlobalPage {
     fun rank(row: JSONObject) = PublicRank(row.getLong("rank"), row.getString("name"),
-        row.getString("country"), row.getLong("distance"))
+        row.getString("country"), row.getLong("distance"), row.optString("ref", ""))
     fun ranks(key: String) = json.optJSONArray(key)?.let { array ->
         List(array.length()) { rank(array.getJSONObject(it)) }
     }.orEmpty()
@@ -65,11 +65,16 @@ internal class GlobalBoard(private val app: FlickApp) {
 
     // Circle membership keys are independent and disappear on leave. Use the same
     // credential scheme with a separate scope, never send a circle code to Global.
-    private fun client(key: String = checkNotNull(prefs.getString("device", null))) =
+    private fun client(key: String = MembershipKey.read(prefs, GLOBAL)) =
         CircleRest(BuildConfig.SUPABASE_URL.trimEnd('/'), BuildConfig.SUPABASE_PUBLISHABLE_KEY, key, LocalDate.now())
 
     // Public requests use a session key, without creating a membership.
     private val visitorKey by lazy { UUID.randomUUID().toString() }
+    suspend fun report(reference: String, reason: String, week: LocalDate?) = withContext(Dispatchers.IO) {
+        if (week == null) client().report("global", reference, reason)
+        else client(visitorKey).report("winner", reference, reason, week)
+    }
+
     suspend fun winners(offset: Int) = withContext(Dispatchers.IO) {
         val rows = client(visitorKey).global("hall", JSONObject().put("page_offset", offset))
             .getJSONArray("winners")
@@ -77,15 +82,14 @@ internal class GlobalBoard(private val app: FlickApp) {
             val row = rows.getJSONObject(index)
             WeeklyWinner(LocalDate.parse(row.getString("week")),
                 if (row.isNull("name")) null else row.getString("name"),
-                if (row.isNull("country")) null else row.getString("country"))
+                if (row.isNull("country")) null else row.getString("country"), if (row.isNull("ref")) "" else row.getString("ref"))
         }
     }
 
     suspend fun join(username: String, country: String) = withContext(Dispatchers.IO) {
         lock.withLock {
             check(configured && !removing.value && profile.value == null && country.isNotEmpty())
-            if (!prefs.contains("device")) check(prefs.edit().putString("device", UUID.randomUUID().toString()).commit())
-            val joined = client().global("join", JSONObject()
+            val joined = client(MembershipKey.read(prefs, GLOBAL, create = true)).global("join", JSONObject()
                 .put("display_name", username).put("country_code", country)).getString("joined")
             check(prefs.edit().putString("username", username).putString("country", country).putString("next", joined)
                 .putString("joined", joined).remove("current").remove("previous").commit())
@@ -133,6 +137,20 @@ internal class GlobalBoard(private val app: FlickApp) {
             work.cancelAllWorkByTag(GLOBAL)
             stopAlerts()
             schedule()
+        }
+    }
+
+    suspend fun deleteMembership() = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (prefs.contains("device")) {
+                check(configured)
+                client().global("leave")
+            }
+            check(prefs.edit().clear().commit())
+            profile.value = null
+            removing.value = false
+            work.cancelAllWorkByTag(GLOBAL)
+            stopAlerts()
         }
     }
 

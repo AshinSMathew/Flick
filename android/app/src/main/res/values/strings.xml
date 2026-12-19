@@ -1,5 +1,4 @@
 <resources>
     <string name="app_name">Flick</string>
-    <string name="enable_accessibility">Turn on %1$s in Accessibility settings.</string>
     <string name="service_description">Measures scroll distance in selected apps.</string>
 </resources>

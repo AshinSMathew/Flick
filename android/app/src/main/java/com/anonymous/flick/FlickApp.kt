@@ -46,6 +46,14 @@ class FlickApp : Application() {
             .addMigrations(FlickDatabase.migration1To2, FlickDatabase.migration2To3).build()
         ScrollStatsRepository(db, scope).apply { selectDay(today.value.toString()) }
     }
+    private val safety by lazy { getSharedPreferences("community", MODE_PRIVATE) }
+    internal val blocked by lazy { MutableStateFlow(safety.getStringSet("blocked", null).orEmpty().toSet()) }
+    internal fun setBlocked(key: String, hide: Boolean) {
+        val next = if (hide) blocked.value + key else blocked.value - key
+        safety.edit().putStringSet("blocked", next).apply()
+        blocked.value = next
+    }
+
     val status = MutableStateFlow(TrackingStatus())
     val today = MutableStateFlow(LocalDate.now())
     private var midnight: Job? = null
@@ -60,7 +68,7 @@ class FlickApp : Application() {
                     UploadConnectivity { scope.launch { recoverUploads() } }
                 )
             } catch (e: RuntimeException) {
-                Log.w("Flick", "Network callback unavailable, using scheduled uploads", e)
+                Log.w("Flick", "Network callback unavailable, using scheduled uploads")
             }
         }
         scope.launch { limitNotifier.monitor() }

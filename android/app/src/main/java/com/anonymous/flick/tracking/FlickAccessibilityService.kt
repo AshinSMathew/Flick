@@ -86,9 +86,9 @@ open class FlickAccessibilityService : AccessibilityService() {
                     startActivity(Intent(this, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 } catch (failure: android.content.ActivityNotFoundException) {
-                    Log.w("Flick", "Could not open the dashboard", failure)
+                    Log.w("Flick", "Could not open the dashboard")
                 } catch (failure: SecurityException) {
-                    Log.w("Flick", "Android blocked opening the dashboard", failure)
+                    Log.w("Flick", "Android blocked opening the dashboard")
                 }
             },
         )
@@ -110,7 +110,7 @@ open class FlickAccessibilityService : AccessibilityService() {
     private fun updatePreferences(settings: Settings?) {
         val previous = prefs
         prefs = settings
-        if (previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
+        if (previous?.accessibilityConsent != settings?.accessibilityConsent || previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
             previous?.apps != settings?.apps
         ) {
             resetSwipe()
@@ -125,6 +125,7 @@ open class FlickAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || scope == null || event.eventTime < windowEventTime) return
+        if (prefs?.accessibilityConsent != true || prefs?.tracking != true || prefs?.onboarding != true) return
         if (!eligibleScreen()) {
             changeWindow(null, -1, null)
             awaitFirstWindow = true
@@ -133,12 +134,24 @@ open class FlickAccessibilityService : AccessibilityService() {
         }
         val id = event.packageName?.toString() ?: return
         val className = event.className?.toString().orEmpty()
+        if (sensitiveWindow(id, className) || event.isPassword) {
+            changeWindow(null, -1, null)
+            awaitFirstWindow = true
+            render()
+            return
+        }
         if (id == packageName && className != MainActivity::class.java.name) return
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val keyboard = ComponentName.unflattenFromString(
                 Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
             )?.packageName
+            if (id == keyboard || className.endsWith("Dialog")) {
+                changeWindow(null, -1, null)
+                awaitFirstWindow = true
+                render()
+                return
+            }
             // Temporary windows can disappear without a matching app window event.
             // Preserve both the swipe in progress and its original event timestamp.
             if (isTemporaryWindow(id, className, keyboard)) {
@@ -151,6 +164,7 @@ open class FlickAccessibilityService : AccessibilityService() {
             render()
             return
         }
+        if (id !in prefs?.apps.orEmpty()) return
         val pager = isPager(id, className, event.maxScrollX, event.maxScrollY, pane)
         val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         if (selected) {
@@ -289,7 +303,7 @@ open class FlickAccessibilityService : AccessibilityService() {
         val settings = prefs
         val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() }
         val controller = widget ?: return
-        if (id != null && settings != null && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
+        if (id != null && settings != null && settings.accessibilityConsent == true && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
             failedOverlay = !controller.render(settings, display.frame, overlayLabel(id),
                 rows.sumOf { it.total }, rows.filter { it.packageId == id }.sumOf { it.total })
             if (failedOverlay) scheduleOverlayCheck()

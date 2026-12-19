@@ -73,7 +73,7 @@ class OverlayController(
         if (distance.text != totalText) distance.text = totalText
         if (layoutChanged) {
             distance.textSize = 15f * scale
-            handle.minimumHeight = dp((40 * scale).roundToInt())
+            handle.minimumHeight = dp((40 * scale).roundToInt().coerceAtLeast(48))
         }
         indicator.setTextColor(if (settings.paused) Color.LTGRAY else accent)
         indicator.contentDescription = if (settings.paused) "Tracking paused" else "Tracking enabled"
@@ -85,7 +85,7 @@ class OverlayController(
             else if (changed) wm.updateViewLayout(view, params)
             true
         } catch (failure: RuntimeException) {
-            Log.w("Flick", "Unable to show accessibility overlay", failure)
+            Log.w("Flick", "Unable to show accessibility overlay")
             remove()
             false
         }
@@ -99,7 +99,8 @@ class OverlayController(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
+            // Drag fractions are physical X coordinates, including on RTL devices.
+            gravity = Gravity.TOP or Gravity.getAbsoluteGravity(Gravity.START, View.LAYOUT_DIRECTION_LTR)
             if (Build.VERSION.SDK_INT >= 30) {
                 setFitInsetsTypes(0)
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -239,7 +240,7 @@ class OverlayController(
         try {
             if (position()) wm.updateViewLayout(view, params)
         } catch (failure: RuntimeException) {
-            Log.w("Flick", "Unable to reposition accessibility overlay", failure)
+            Log.w("Flick", "Unable to reposition accessibility overlay")
             remove()
         }
     }
@@ -252,7 +253,7 @@ class OverlayController(
         try {
             if (view.isAttachedToWindow || view.parent != null) wm.removeViewImmediate(view)
         } catch (failure: RuntimeException) {
-            Log.w("Flick", "Unable to remove accessibility overlay", failure)
+            Log.w("Flick", "Unable to remove accessibility overlay")
         }
     }
 

@@ -2,6 +2,7 @@ package com.anonymous.flick.ui
 
 import android.Manifest
 import android.content.Intent
+import androidx.core.net.toUri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings as AndroidSettings
@@ -102,7 +103,7 @@ private fun NotificationAccess() {
                 context.startActivity(intent)
             } catch (_: android.content.ActivityNotFoundException) {
                 context.startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:${context.packageName}")))
+                    "package:${context.packageName}".toUri()))
             }
         }) { Text("Open notification settings") }
     }

@@ -218,6 +218,77 @@ alter table circle_guard.global_winners enable row level security;
 revoke all on circle_guard.global_winners from public,anon,authenticated;
 create index if not exists global_winner_player on circle_guard.global_winners(player);
 
+-- Opaque report references cannot authorize membership or score changes.
+alter table circle_guard.global_players add column if not exists safety_ref uuid not null default gen_random_uuid();
+create unique index if not exists global_safety_ref on circle_guard.global_players(safety_ref);
+
+create table if not exists circle_guard.reports (
+  id bigint generated always as identity primary key,
+  created timestamptz not null default now(),
+  reporter text not null,
+  subject text not null,
+  category text not null check(category in ('global','winner','member','circle')),
+  content text not null,
+  reason text not null check(reason in ('Abuse','Impersonation','Spam','Other')),
+  decision text check(decision in ('dismiss','remove')),
+  unique(reporter,subject,category,content)
+);
+alter table circle_guard.reports enable row level security;
+revoke all on circle_guard.reports from public,anon,authenticated;
+create index if not exists reports_age on circle_guard.reports(created);
+create index if not exists reports_actions on circle_guard.reports(subject) where decision='remove';
+
+-- Read the reported value on the server. A client cannot submit arbitrary report text.
+create or replace function public.flick_report(kind text, reference text, reason_code text, winning_week date default null)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  actor text := circle_guard.device();
+  target text;
+  evidence text;
+  network text := current_setting('request.headers',true)::jsonb->>'x-forwarded-for';
+  hits_now integer;
+begin
+  if actor is null or reference is null or length(reference)>64 or reason_code is null or
+     reason_code not in ('Abuse','Impersonation','Spam','Other') then return '{"error":"invalid"}'; end if;
+  insert into circle_guard.attempts as a values(
+    sha256(convert_to('reports:'||coalesce(split_part(network,',',1),actor)||date_trunc('hour',now())::text,'UTF8')),
+    now()+interval '1 hour',1)
+    on conflict(bucket) do update set hits=a.hits+1 returning hits into hits_now;
+  if hits_now>60 then return '{"error":"limit"}'; end if;
+  if kind='member' then
+    select id,username into target,evidence from public.circle_members
+    where code=circle_guard.my_code() and username=reference;
+  elsif kind='circle' then
+    select 'circle:'||code,circle_name into target,evidence from public.circle_members where id=actor;
+  elsif kind='global' and exists(select from circle_guard.global_players where player=actor) then
+    select player,username into target,evidence from circle_guard.global_players where safety_ref=reference::uuid;
+  elsif kind='winner' then
+    select p.player,h.username into target,evidence from circle_guard.global_winners h
+    join circle_guard.global_players p using(player) where week=winning_week and p.safety_ref=reference::uuid;
+  end if;
+  if target is null then return '{"error":"missing"}'; end if;
+  insert into circle_guard.reports(reporter,subject,category,content,reason)
+    values(actor,target,kind,evidence,reason_code) on conflict do nothing;
+  return '{"ok":true}';
+end $$;
+revoke all on function public.flick_report(text,text,text,date) from public,anon,authenticated;
+grant execute on function public.flick_report(text,text,text,date) to anon;
+
+create or replace function circle_guard.check_submission() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare
+  actor text := circle_guard.device();
+begin
+  if lower(new.username) in ('admin','moderator','flick','flicksupport','flickofficial','flickadmin')
+    or exists(select from circle_guard.reports where subject=actor and decision='remove' and category<>'circle')
+    then raise exception 'circle_profile'; end if;
+  return new;
+end $$;
+create or replace trigger validate_profile before insert or update of username on circle_guard.global_players
+  for each row execute function circle_guard.check_submission();
+create or replace trigger validate_member before insert or update of username on public.circle_members
+  for each row execute function circle_guard.check_submission();
+
 -- Recover already published first places without promoting runners-up.
 insert into circle_guard.global_winners(week,player,username,country)
 select s.week,s.player,p.username,p.country from circle_guard.global_scores s
@@ -243,6 +314,33 @@ begin
   join circle_guard.global_players p using(player) where s.week=w and s.final_rank=1
   on conflict(week) do nothing;
 end $$;
+
+-- Only a trusted database operator may resolve reports, never the mobile client.
+create or replace function circle_guard.review_report(report_id bigint, action text) returns void
+language plpgsql security invoker set search_path='' as $$
+declare
+  r circle_guard.reports%rowtype;
+  w date;
+begin
+  if action is null or action not in ('dismiss','remove') then raise exception 'Invalid decision'; end if;
+  select * into strict r from circle_guard.reports where id=report_id and decision is null for update;
+  if action='remove' then
+    if r.category='circle' then
+      update public.circle_members set circle_name='Circle '||code
+        where code=split_part(r.subject,':',2)::integer and circle_name=r.content;
+    elsif r.category='member' then
+      delete from public.circle_members where id=r.subject;
+    else
+      perform pg_advisory_xact_lock(41828,hashtext(r.subject));
+      for w in select week from circle_guard.global_scores where player=r.subject and final_rank is null order by week
+      loop perform circle_guard.freeze_global(w); end loop;
+      update circle_guard.global_winners set player=null,username=null,country=null where player=r.subject;
+      delete from circle_guard.global_players where player=r.subject;
+    end if;
+  end if;
+  update circle_guard.reports set decision=action where id=report_id;
+end $$;
+revoke all on function circle_guard.review_report(bigint,text) from public,anon,authenticated;
 
 create or replace function public.global_leaderboard(
   operation text, display_name text default null, country_code text default null,
@@ -290,10 +388,10 @@ begin
       where final_rank is null and week <= utc_now::date-9 order by week
     loop perform circle_guard.freeze_global(w); end loop;
     select jsonb_build_object('winners',coalesce(jsonb_agg(
-        jsonb_build_object('week',week,'name',username,'country',country) order by week desc
+        jsonb_build_object('week',week,'name',username,'country',country,'ref',safety_ref) order by week desc
       ),'[]'::jsonb)) into payload
     -- Week 1 starts with the v1.3.0 launch week. Row 26 signals another page.
-    from (select week,username,country from circle_guard.global_winners
+    from (select week,h.username,h.country,p.safety_ref from circle_guard.global_winners h left join circle_guard.global_players p using(player)
           where week between date '2026-12-13' and utc_now::date-9
           order by week desc limit 26 offset page_offset) winners;
     return payload;
@@ -321,7 +419,7 @@ begin
        or country_code is null or country_code <> all(string_to_array(
        'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' '))
       then return '{"error":"profile"}'; end if;
-    insert into circle_guard.global_players values(uid,display_name,country_code,today)
+    insert into circle_guard.global_players(player,username,country,joined) values(uid,display_name,country_code,today)
       on conflict(player) do update set username=excluded.username,country=excluded.country
       returning * into me;
     return jsonb_build_object('joined',me.joined);
@@ -368,7 +466,7 @@ begin
       where x.week=w and (x.total>s.total or (x.total=s.total and x.entry<s.entry))))
     from circle_guard.global_scores s where s.week=w and s.player=uid
   ), ranked as (
-    select part,place,jsonb_build_object('rank',place,'name',p.username,'country',p.country,'distance',c.total) as item
+    select part,place,jsonb_build_object('rank',place,'ref',p.safety_ref,'name',p.username,'country',p.country,'distance',c.total) as item
       from chosen c join circle_guard.global_players p using(player)
   )
   select jsonb_build_object('week',w,'final',closed,'checked',floor(extract(epoch from clock_timestamp())*1000)::bigint,
@@ -411,6 +509,7 @@ begin
   using circle_guard.global_winners h
   where s.week=h.week and s.week <= today_utc - 9 - 30 and s.final_rank is not null;
 
+  delete from circle_guard.reports where created <= now() - interval '90 days';
   -- Match the existing Circle upload trigger even during inactive periods.
   delete from public.circle_distances where day < today_utc - 14;
   delete from public.circle_results where week_start < today_utc - 14;

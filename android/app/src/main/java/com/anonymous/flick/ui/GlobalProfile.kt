@@ -38,7 +38,7 @@ internal fun CountryDropdown(code: String, select: (String) -> Unit) {
     val selected = country(code)
     OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
         shape = MaterialTheme.shapes.small) {
-        Text(selected?.let { it.flag + "  " + it.name } ?: "Choose country", Modifier.weight(1f))
+        Text(selected?.let { it.flag + "  " + it.name } ?: "Country (optional)", Modifier.weight(1f))
         Glyph(Mark.Arrow, modifier = Modifier.size(18.dp).rotate(90f))
     }
     if (expanded) Dialog(onDismissRequest = { expanded = false }) {
@@ -79,6 +79,7 @@ internal fun CountryDropdown(code: String, select: (String) -> Unit) {
 @Composable
 internal fun GlobalForm(board: GlobalBoard, username: String, code: String, hall: () -> Unit, joined: () -> Unit) {
     val scope = rememberCoroutineScope()
+    var agreed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
@@ -86,8 +87,10 @@ internal fun GlobalForm(board: GlobalBoard, username: String, code: String, hall
         Text("Global Leaderboard", style = MaterialTheme.typography.headlineSmall)
         Panel {
             Section(username)
-            country(code)?.let { Body(it.flag + "  " + it.name) }
+            country(code)?.let { Body(it.flag + "  " + it.name) } ?: Body("Choose a country in Settings → Profile to join.")
             Body("Your username, country, weekly distance and rank will be public.")
+            Body("Daily totals go to Supabase. Winners appear in the Hall of Fame. Enable notifications in Android settings for your final rank.")
+            CommunityTerms(agreed) { agreed = it }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Button({
@@ -100,7 +103,7 @@ internal fun GlobalForm(board: GlobalBoard, username: String, code: String, hall
                     } catch (e: Exception) { error = e.globalMessage() }
                     finally { busy = false }
                 }
-            }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && code.isNotEmpty()) {
+            }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && agreed && code.isNotEmpty()) {
                 Text("Join Global Leaderboard")
             }
             OutlinedButton(hall, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Hall of Fame") }

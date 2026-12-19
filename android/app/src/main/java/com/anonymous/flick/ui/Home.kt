@@ -52,7 +52,7 @@ internal fun Home(
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DistanceDial(data) { editing = true }
-        val ready = status.connected && prefs.tracking && prefs.apps.isNotEmpty()
+        val ready = status.connected && prefs.accessibilityConsent == true && prefs.tracking && prefs.apps.isNotEmpty()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (ready && !prefs.paused) MaterialTheme.colorScheme.secondary
                 else MaterialTheme.colorScheme.outline, CircleShape))

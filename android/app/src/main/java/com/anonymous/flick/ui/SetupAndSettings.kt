@@ -1,12 +1,7 @@
 package com.anonymous.flick.ui
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -31,33 +26,33 @@ import com.anonymous.flick.data.Preferences
 import com.anonymous.flick.data.Settings
 import com.anonymous.flick.data.ThemeChoice
 
-private const val disclosure = "Accessibility uses app names and scroll events to measure distance. Screen content stays private. Sharing with circles or the Global Leaderboard is optional. Turn access off anytime."
+private const val disclosure = "Flick uses Android’s Accessibility Service to estimate distance in apps you select. It checks app and window identifiers to show or hide the counter and uses vertical scroll measurements, page changes and screen size. It does not read messages or screen text.\n\nPer-app totals stay on this phone. If you join a circle or Global, Flick sends your username and completed daily totals to Supabase for rankings. Global also shares your chosen country.\n\nPause on Home or turn off tracking or accessibility in Settings. If you decline, automatic measurement and the widget stay off. You can still view saved statistics."
+
+@Composable
+internal fun TrackingDisclosure(agree: () -> Unit, decline: () -> Unit) {
+    AlertDialog(onDismissRequest = decline, title = { Text("How Flick measures scrolling") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) { Body(disclosure) } },
+        confirmButton = { TextButton(agree) { Text("Agree and Continue") } },
+        dismissButton = { TextButton(decline) { Text("Not Now") } })
+}
 
 @Composable
 internal fun NameSetup(prefs: Preferences, config: Settings) {
     val upgrading = config.onboarding
     var name by rememberSaveable { mutableStateOf(config.username) }
     var code by rememberSaveable { mutableStateOf(config.countryCode) }
-    val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        (context.applicationContext as com.anonymous.flick.FlickApp).limitNotifier.refreshPermission()
-        prefs.saveProfile(name, code)
-    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
         Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(64.dp))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
         Body(if (upgrading) "Complete your profile. Existing circle names stay the same."
-            else "What should friends call you?")
+            else "Choose a nickname. Sharing is optional.")
         OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(),
             label = { Text("Your name") }, singleLine = true,
             supportingText = { Text("2–24 letters, numbers, dots, dashes or underscores") })
         CountryDropdown(code) { code = it }
-        Button(enabled = code.isNotEmpty() && name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")), onClick = {
-            if (config.username.isEmpty() && Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else prefs.saveProfile(name, code)
+        Button(enabled = name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")), onClick = {
+            prefs.saveProfile(name, code)
         }) { Text(if (upgrading) "Continue" else "Get started") }
     }
 }
@@ -73,14 +68,12 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
             1 -> {
                 Text("Set up accessibility", style = MaterialTheme.typography.headlineMedium)
                 Body(disclosure)
-                Body(when {
-                    connected -> "Connected."
-                    enabled -> "Connecting…"
-                    else -> stringResource(R.string.enable_accessibility, stringResource(R.string.app_name))
-                })
-                if (!connected) Button(onClick = open) { Text("Enable accessibility") }
-                if (enabled || connected) Button(onClick = { step = 2 }) { Text("Choose apps") }
-                TextButton(onClick = { step = 2 }) { Text("Set up later") }
+                Button(onClick = {
+                    prefs.consentToTracking(true)
+                    step = 2
+                    if (!enabled && !connected) open()
+                }) { Text("Agree and Continue") }
+                TextButton(onClick = { prefs.consentToTracking(false); step = 2 }) { Text("Not Now") }
             }
             else -> {
                 Text("Choose apps to track", style = MaterialTheme.typography.headlineMedium)
@@ -131,7 +124,10 @@ internal fun SettingsScreen(
         }
     }
     ExpandablePanel("Tracking", Mark.Target) {
-        Toggle("Enable tracking", config.tracking) { prefs.tracking(it) }
+        Toggle("Enable tracking", config.tracking && config.accessibilityConsent == true) {
+            if (it && (config.accessibilityConsent != true || !enabled)) showDisclosure = true
+            else prefs.tracking(it)
+        }
         Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
@@ -149,24 +145,28 @@ internal fun SettingsScreen(
         }
     }
     ExpandablePanel("Profile", Mark.Friends) { ProfileEditor(config, prefs) }
-    if (showDisclosure) AlertDialog(
-        onDismissRequest = { showDisclosure = false }, title = { Text("Accessibility access") },
-        text = { Text(disclosure) },
-        confirmButton = { TextButton(onClick = { showDisclosure = false; accessibility() }) { Text("Open settings") } },
-        dismissButton = { TextButton(onClick = { showDisclosure = false }) { Text("Cancel") } },
-    )
+    PrivacyControls()
+    if (showDisclosure) TrackingDisclosure({
+        showDisclosure = false
+        prefs.consentToTracking(true)
+        accessibility()
+    }, { showDisclosure = false })
 }
 
 @Composable
 private fun ProfileEditor(config: Settings, prefs: Preferences) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.anonymous.flick.FlickApp
+    val member by app.global.profile.collectAsState()
+    var agreed by remember { mutableStateOf(false) }
     var draft by rememberSaveable(config.username) { mutableStateOf(config.username) }
     var code by rememberSaveable(config.countryCode) { mutableStateOf(config.countryCode) }
     OutlinedTextField(draft, { draft = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true,
         label = { Text("Username") })
     CountryDropdown(code) { code = it }
     val changed = draft.trim() != config.username || code != config.countryCode
-    Button(onClick = { prefs.saveProfile(draft, code) },
-        enabled = changed && code.isNotEmpty() && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) {
+    if (changed && member != null) CommunityTerms(agreed) { agreed = it }
+    Button(onClick = { prefs.saveProfile(draft, code); agreed = false },
+        enabled = changed && (member == null || agreed) && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) {
         Text("Save")
     }
 }
@@ -190,6 +190,7 @@ internal fun Toggle(label: String, checked: Boolean, change: (Boolean) -> Unit) 
 }
 
 internal fun trackingLabel(prefs: Settings, enabled: Boolean, status: TrackingStatus): String = when {
+    prefs.accessibilityConsent != true -> "Tracking off. Set up in Settings."
     !status.connected && !enabled -> "Accessibility permission required"
     !status.connected -> "Service disconnected"
     !prefs.tracking -> "Tracking disabled"

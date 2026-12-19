@@ -145,6 +145,7 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
                         data?.pending == true -> Body("Last week’s global rankings are being finalized. Results arrive Tuesday at 00:00 UTC.")
                         data != null && data.count == 0L -> Body(if (active) "A new week has started. Waiting for daily totals." else "No ranked players this week.")
                         data != null -> {
+                            Body("Tap a name to report or block.")
                             Podium(data.top)
                             Spacer(Modifier.height(16.dp))
                             RankingRow(null, false)
@@ -153,7 +154,8 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
                 }
                 items(data?.rows.orEmpty(), key = { it.rank }) { row ->
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    RankingRow(row, row.rank == data?.mine?.rank)
+                    if (row.rank == data?.mine?.rank) RankingRow(row, true)
+                    else GlobalItem(row.reference, row.name) { RankingRow(row, false) }
                 }
                 if (data != null && (data.offset > 0 || data.count > PAGE_SIZE)) item {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -205,15 +207,17 @@ internal fun HallOfFame(load: suspend (Int) -> List<WeeklyWinner>, close: () -> 
                     winners.isEmpty() -> Body("Weekly winners will appear here once results are final.")
                     else -> LazyColumn(Modifier.heightIn(max = 340.dp)) {
                         items(winners.take(PAGE_SIZE), key = { it.week.toEpochDay() }) { winner ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Week " + weekNumber(winner.week), color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelLarge)
-                                Column(Modifier.weight(1f)) {
-                                    Text(winner.name ?: "Former member", fontWeight = FontWeight.SemiBold)
-                                    winner.country?.let { country(it) }?.let { place ->
-                                        Body(place.flag + "  " + place.name)
+                            GlobalItem(winner.reference, winner.name.orEmpty(), winner.week) {
+                                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text("Week " + weekNumber(winner.week), color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.labelLarge)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(winner.name ?: "Former member", fontWeight = FontWeight.SemiBold)
+                                        winner.country?.let { country(it) }?.let { place ->
+                                            Body(place.flag + "  " + place.name)
+                                        }
                                     }
                                 }
                             }
@@ -248,7 +252,7 @@ private fun Podium(leaders: List<PublicRank>) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 leaders.forEach { row ->
                     Surface(shape = MaterialTheme.shapes.small, color = colors[row.rank.toInt()-1].copy(alpha=.16f)) {
-                        RankingRow(row, false)
+                        GlobalItem(row.reference, row.name) { RankingRow(row, false) }
                     }
                 }
             }
@@ -257,14 +261,16 @@ private fun Podium(leaders: List<PublicRank>) {
                 leaders.sortedBy { if (it.rank == 2L && leaders.size == 3) 0 else it.rank.toInt() }.forEach { row ->
                     val medal = colors[row.rank.toInt()-1]
                     Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = medal.copy(alpha=.15f)) {
-                        Column(Modifier.padding(horizontal = 6.dp, vertical = if (row.rank == 1L) 18.dp else 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("#${row.rank}", fontWeight = FontWeight.Bold)
-                                Flag(row.country)
+                        GlobalItem(row.reference, row.name) {
+                            Column(Modifier.padding(horizontal = 6.dp, vertical = if (row.rank == 1L) 18.dp else 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("#${row.rank}", fontWeight = FontWeight.Bold)
+                                    Flag(row.country)
+                                }
+                                Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                                Text(globalDistance(row.distance), style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(row.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                            Text(globalDistance(row.distance), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

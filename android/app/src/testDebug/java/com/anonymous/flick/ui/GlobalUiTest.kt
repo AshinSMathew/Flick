@@ -69,12 +69,22 @@ class GlobalUiTest {
         compose.onNodeWithText("Alex").assertDoesNotExist()
     }
 
+    @Test fun disclosureRequiresAnExplicitChoice() {
+        var consent: Boolean? = null
+        compose.setContent { MaterialTheme { TrackingDisclosure({ consent = true }, { consent = false }) } }
+        assertNull(consent)
+        compose.onNodeWithText("Not Now").performClick()
+        assertEquals(false, consent)
+        compose.onNodeWithText("Agree and Continue").performClick()
+        assertEquals(true, consent)
+    }
+
     @Test fun chooseAndChangeCountry() {
         compose.setContent {
             val code = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
             MaterialTheme { CountryDropdown(code.value) { code.value = it } }
         }
-        compose.onNodeWithText("Choose country").performClick()
+        compose.onNodeWithText("Country (optional)").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("IN")
         compose.onNodeWithText("India").performClick()
         compose.onNodeWithText("India", substring = true).performClick()

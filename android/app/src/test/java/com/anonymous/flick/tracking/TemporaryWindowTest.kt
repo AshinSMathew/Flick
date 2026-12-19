@@ -7,6 +7,15 @@ import org.junit.Test
 class TemporaryWindowTest {
     private val keyboard = "com.example.keyboard"
 
+    @Test fun hideOnSystemAndInstallerScreens() {
+        for (id in listOf("com.android.settings", "android", "com.android.systemui",
+            "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.android.vending")) {
+            assertTrue(id, sensitiveWindow(id))
+        }
+        assertTrue(sensitiveWindow("com.vendor.security", "vendor.GrantPermissionsActivity"))
+        assertFalse(sensitiveWindow(YOUTUBE, "android.widget.RecyclerView"))
+    }
+
     @Test fun volumeControlsAndTemporaryPanelsPreserveTheApp() {
         for ((id, name) in listOf(
             "com.android.systemui" to "android.widget.FrameLayout",

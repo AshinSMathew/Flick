@@ -81,10 +81,16 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp))) {
         CompositionLocalProvider(LocalCatalog provides catalog) {
+            if (config?.onboarding == true && config.accessibilityConsent == null) {
+                TrackingDisclosure({
+                    app.preferences.consentToTracking(true)
+                    if (!enabled) openAccessibility()
+                }, { app.preferences.consentToTracking(false) })
+            }
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (config?.onboarding == true && config.username.isNotEmpty() && config.countryCode.isNotEmpty()) {
+                    if (config?.onboarding == true && config.username.isNotEmpty()) {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                             tabs.forEachIndexed { index, (title, icon) ->
                                 NavigationBarItem(
@@ -104,12 +110,12 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                     }
                 },
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
+                Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().padding(horizontal = 20.dp)) {
                     if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
                     if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
                     when {
                         config == null || loaded == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
-                        config.username.isEmpty() || config.countryCode.isEmpty() -> NameSetup(app.preferences, config)
+                        config.username.isEmpty() -> NameSetup(app.preferences, config)
                         !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
                         tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
                         else -> key(tab) {

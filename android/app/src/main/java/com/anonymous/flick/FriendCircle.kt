@@ -101,6 +101,20 @@ internal class FriendCircle(private val app: FlickApp) {
         }
     }
 
+    // Include incomplete joins: the server may have committed before a lost response.
+    suspend fun deleteMemberships() = withContext(Dispatchers.IO) {
+        changes.withLock {
+            val pending = index.all.filterKeys { it.startsWith("join:") || it.startsWith("create:") }
+                .values.filterIsInstance<String>()
+            for (id in (ids + pending).distinct()) {
+                val member = account(id)
+                if (member.active || id in pending) member.leave()
+            }
+            check(index.edit().clear().commit())
+            publish()
+        }
+    }
+
     suspend fun leave(id: String) = withContext(Dispatchers.IO) {
         changes.withLock {
             account(id).leave()
@@ -121,9 +135,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
     fun pending(today: LocalDate) = configured && prefs.uploadDue(today)
     private fun api(today: LocalDate = LocalDate.now()): CircleRest {
         check(configured)
-        val device = prefs.getString("device", null) ?: UUID.randomUUID().toString().also {
-            check(prefs.edit().putString("device", it).commit())
-        }
+        val device = MembershipKey.read(prefs, id, create = !active)
         return CircleRest(endpoint, key, device, today)
     }
 
@@ -153,6 +165,13 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
         remember(me)
     }
 
+    suspend fun report(name: String?, reason: String) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            check(active)
+            api().report(if (name == null) "circle" else "member", name.orEmpty(), reason)
+        }
+    }
+
     suspend fun board(): Board = withContext(Dispatchers.IO) {
         lock.withLock {
             if (!active) throw CircleError("missing")
@@ -176,7 +195,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
     }
 
     private fun clear() {
-        prefs.edit().clear().apply()
+        check(prefs.edit().clear().commit())
         WorkManager.getInstance(app).cancelAllWorkByTag(tag)
         app.circle.publish()
     }
@@ -207,10 +226,15 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
             val manager = app.getSystemService(NotificationManager::class.java)
             if (!result.isNull("winner")) {
                 if (!manager.areNotificationsEnabled()) return@withLock true
+                val winner = result.getString("winner")
+                if ("title:$id" in app.blocked.value || "$id:$winner" in app.blocked.value) {
+                    prefs.edit().putString("announced", week).apply()
+                    return@withLock true
+                }
                 val channel = "circle_results"
                 manager.createNotificationChannel(NotificationChannel(channel, "Weekly winners",
                     NotificationManager.IMPORTANCE_DEFAULT))
-                val name = result.getString("winner")
+                val name = winner
                 val distance = formatDistance(result.getLong("total"))
                 val notification = Notification.Builder(app, channel)
                     .setSmallIcon(R.drawable.ic_limit_notification)

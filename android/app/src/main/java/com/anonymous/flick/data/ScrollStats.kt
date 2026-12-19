@@ -142,6 +142,18 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
 
     fun flushSoon() { scope.launch { flush() } }
 
+    internal suspend fun clearHistory() = mutex.withLock {
+        scheduled?.cancel()
+        scheduled = null
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { db.clearAllTables() }
+        pending.clear()
+        committed.clear()
+        loadedWeek = null
+        previousDistance.value = 0
+        rows.value = emptyList()
+        todayRows.value = emptyList()
+    }
+
     internal suspend fun completedTotal(day: LocalDate): Long {
         require(day < LocalDate.now())
         flush()
@@ -204,7 +216,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
             publishToday()
             error.value = false
         } catch (failure: SQLiteException) {
-            Log.e("Flick", "Unable to save scroll statistics", failure)
+            Log.e("Flick", "Unable to save scroll statistics")
             error.value = true
         }
     }

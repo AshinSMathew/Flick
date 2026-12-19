@@ -16,3 +16,10 @@ internal fun isTemporaryWindow(id: String, className: String, keyboard: String?)
     return !name.endsWith("Activity") &&
         (id == keyboard || id == "android" || id == "com.samsung.android.app.soundassistant")
 }
+
+internal fun sensitiveWindow(id: String, type: String = ""): Boolean =
+    id == "android" || id == "com.android.systemui" || id == "com.android.settings" ||
+        id == "com.android.vending" || id.endsWith(".permissioncontroller") ||
+        id.endsWith(".packageinstaller") || id.endsWith(".installer") ||
+        type.contains("GrantPermissions") || type.contains("BiometricPrompt") ||
+        type.endsWith("PermissionDialog") || type.endsWith("ResolverActivity")

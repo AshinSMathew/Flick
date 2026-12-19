@@ -21,6 +21,7 @@ private fun Exception.circleMessage(): String {
     if (this is CancellationException) throw this
     return when ((this as? CircleError)?.reason) {
         "duplicate" -> "You already joined this circle."
+        "profile" -> "Choose a different username in Settings."
         "taken" -> "Name taken. Choose another in Settings → Profile."
         "invite" -> "Check the six-digit code."
         "limit" -> "Circle full or too many attempts. Try again later."
@@ -36,6 +37,8 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
         Body("This build needs Supabase for circles.")
         return
     }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as FlickApp
+    val blocked by app.blocked.collectAsState()
     val joined by circle.joined.collectAsStateWithLifecycle()
     var form by rememberSaveable { mutableStateOf("") }
     var input by rememberSaveable { mutableStateOf("") }
@@ -56,6 +59,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
     }
     if (form.isNotEmpty()) {
         val create = form == "create"
+        var agreed by remember(form) { mutableStateOf(false) }
         Panel {
             OutlinedTextField(input, { value ->
                 input = if (create) value.take(40) else value.filter { it in '0'..'9' }.take(6)
@@ -63,6 +67,8 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
             }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
                 label = { Text(if (create) "Circle name" else "6-digit code") },
                 keyboardOptions = KeyboardOptions(keyboardType = if (create) KeyboardType.Text else KeyboardType.Number))
+            Body("Anyone with the invite code can join. Members can see your username, circle title, join date and completed daily totals via Supabase.")
+            CommunityTerms(agreed) { agreed = it }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button({
                 busy = true
@@ -74,7 +80,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
                         error = e.circleMessage()
                     } finally { busy = false }
                 }
-            }, Modifier.fillMaxWidth(), enabled = !busy && if (create) input.isNotBlank() else input.length == 6) {
+            }, Modifier.fillMaxWidth(), enabled = agreed && !busy && if (create) input.isNotBlank() else input.length == 6) {
                 Text(if (create) "Create" else "Join")
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -84,7 +90,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
     joined.sortedByDescending { it.key == latest }.forEach { item ->
         key(item.key) {
             val account = circle.account(item.key)
-            ExpandablePanel(item.name, Mark.Friends, open = item.key == latest || item.code.isEmpty()) {
+            ExpandablePanel(if ("title:" + item.key in blocked) "Blocked circle" else item.name, Mark.Friends, open = item.key == latest || item.code.isEmpty()) {
                 CircleDetails(circle, account, item, today)
             }
         }
@@ -110,6 +116,9 @@ private fun CircleDetails(circle: FriendCircle, account: CircleAccount, item: Jo
             error = e.circleMessage()
         } finally { loading = false }
     }
+    CommunityItem("title:" + item.key, item.name, { account.report(null, it) }) {
+        Body("Report or block circle name")
+    }
     if (item.code.isNotEmpty()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(item.code, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
@@ -123,8 +132,12 @@ private fun CircleDetails(circle: FriendCircle, account: CircleAccount, item: Jo
         Detail("Member", "This week")
         board.members.forEachIndexed { index, friend ->
             HorizontalDivider()
-            Detail("${index + 1}. ${friend.name}" + if (friend.self) " (you)" else "",
-                friend.total?.let(::formatDistance) ?: "—")
+            val distance = friend.total?.let(::formatDistance) ?: "—"
+            val label = (index + 1).toString() + ". " + friend.name
+            if (friend.self) Detail(label + " (you)", distance)
+            else CommunityItem(item.key + ":" + friend.name, friend.name, { account.report(friend.name, it) }) {
+                Detail(label, distance)
+            }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -132,7 +145,7 @@ private fun CircleDetails(circle: FriendCircle, account: CircleAccount, item: Jo
         TextButton({ confirm = true }, enabled = !loading) { Text("Leave", color = MaterialTheme.colorScheme.error) }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text("Leave ${item.name}?") },
+        title = { Text("Leave this circle?") },
         text = { Text("Only your totals in this circle will be deleted.") },
         confirmButton = {
             TextButton({

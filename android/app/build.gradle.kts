@@ -12,17 +12,23 @@ val localProperties = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+val policyAssets = tasks.register<Sync>("preparePrivacyPolicy") {
+    from(rootProject.file("../docs/playstore/03_PRIVACY_POLICY.md"))
+    into(layout.buildDirectory.dir("generated/privacy"))
+}
+
 android {
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/privacy"))
     namespace = "com.anonymous.flick"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // Preserve installed apps and their local data across the Flick rename.
         applicationId = "com.anonymous.scrollmeter"
         minSdk = 26
-        targetSdk = 35
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 6
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.0.1")
+        targetSdk = 36
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 13
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.4.0")
         for (key in listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")) {
             val value = (localProperties.getProperty(key) ?: providers.gradleProperty(key).orNull).orEmpty().trim()
             if (key == "SUPABASE_PUBLISHABLE_KEY") {
@@ -45,8 +51,16 @@ android {
         keyPassword = System.getenv("SCROLL_KEY_PASSWORD")
         require(storeFile?.name != "debug.keystore")
     }
-    if (releaseKey.storeFile != null) {
-        buildTypes.getByName("release") { signingConfig = releaseKey }
+    buildTypes.getByName("release") {
+        isDebuggable = false
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        if (releaseKey.storeFile != null) {
+            require(releaseKey.storeFile!!.isFile && listOf(releaseKey.keyAlias, releaseKey.storePassword,
+                releaseKey.keyPassword).none { it.isNullOrBlank() }) { "Incomplete release signing configuration" }
+            signingConfig = releaseKey
+        }
     }
     testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures {
@@ -59,6 +73,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.named("preBuild") { dependsOn(policyAssets) }
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
@@ -80,4 +96,3 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
-

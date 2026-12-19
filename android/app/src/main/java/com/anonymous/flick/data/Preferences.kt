@@ -23,6 +23,7 @@ enum class ThemeChoice { System, Light, Dark }
 
 data class Settings(
     val tracking: Boolean = true,
+    val accessibilityConsent: Boolean? = null,
     val apps: Set<String> = emptySet(),
     val overlay: Boolean = true,
     val size: Float = 1f,
@@ -41,6 +42,7 @@ data class Settings(
 
 class Preferences(private val context: Context, private val scope: CoroutineScope) {
     private val defaults = Settings()
+    private val consent = booleanPreferencesKey("accessibility_consent_v1")
     private val tracking = booleanPreferencesKey("tracking")
     private val apps = stringSetPreferencesKey("apps")
     private val overlay = booleanPreferencesKey("overlay")
@@ -71,6 +73,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                 .getString("country", "").orEmpty()
             context.store.data.map { values ->
                 Settings(
+                    accessibilityConsent = values[consent],
                     tracking = values[tracking] ?: defaults.tracking,
                     apps = values[apps].orEmpty(),
                     overlay = values[overlay] ?: defaults.overlay,
@@ -129,6 +132,11 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         val day = sent.first().day
         val existing = it[receipts].orEmpty().filter { key -> key.startsWith("$day/") }
         it[receipts] = (existing + sent.map { alert -> alert.receipt }).toSet()
+    }
+
+    fun consentToTracking(accepted: Boolean) = edit {
+        it[consent] = accepted
+        it[tracking] = accepted
     }
 
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }

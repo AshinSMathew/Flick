@@ -38,7 +38,8 @@ internal fun rememberCatalog(): Map<String, String>? {
                 val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 pm.queryIntentActivities(intent, 0)
                     .map { it.activityInfo.applicationInfo }
-                    .filter { it.enabled && it.packageName != context.packageName }
+                    .filter { it.enabled && it.packageName != context.packageName &&
+                        !com.anonymous.flick.tracking.sensitiveWindow(it.packageName) }
                     .distinctBy { it.packageName }
                     .map { it.packageName to runCatching { it.loadLabel(pm).toString() }.getOrDefault(it.packageName) }
                     .sortedBy { it.second.lowercase() }.toMap()
@@ -85,7 +86,7 @@ internal fun AppSelection(available: Set<String>, selected: Set<String>, save: (
     }
     if (!open) return
     var query by rememberSaveable { mutableStateOf("") }
-    var draft by rememberSaveable { mutableStateOf(ArrayList(selected)) }
+    var draft by rememberSaveable { mutableStateOf<List<String>>(ArrayList(selected)) }
     val matches = remember(query, catalog) {
         catalog.keys.filter { catalog.getValue(it).contains(query.trim(), true) || it.contains(query.trim(), true) }
     }
