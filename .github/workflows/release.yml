@@ -132,7 +132,7 @@ jobs:
             const tag = 'v' + process.env.VERSION
             const metadata = JSON.parse(fs.readFileSync('android/app/build/outputs/apk/release/output-metadata.json', 'utf8'))
             const [entry] = metadata.elements
-            if (context.ref !== 'refs/tags/' + tag || metadata.applicationId !== 'com.anonymous.scrollmeter' ||
+            if (context.ref !== 'refs/tags/' + tag || metadata.applicationId !== 'in.ashinsabu.flick' ||
                 metadata.variantName !== 'release' || metadata.elements.length !== 1 ||
                 entry.versionName !== process.env.VERSION || entry.versionCode !== Number(process.env.CODE) ||
                 entry.outputFile !== 'app-release-unsigned.apk') throw Error('Unexpected Android build metadata')

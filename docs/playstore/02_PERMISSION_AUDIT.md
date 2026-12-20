@@ -9,7 +9,7 @@
 | [PASS] android.permission.POST_NOTIFICATIONS | Optional limit and result alerts | Ask on 33+ in context / no separate permission declaration identified | In-app results remain without it |
 | [PASS] android.permission.WAKE_LOCK | WorkManager manages bounded scheduled work | Normal / monitor Vitals | No direct app wake lock |
 | [PASS] android.permission.RECEIVE_BOOT_COMPLETED | WorkManager rescheduling after reboot | Normal / no dedicated form identified | No custom boot service |
-| [PASS] com.anonymous.scrollmeter.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | AndroidX signature-only internal receiver protection | Automatic / none | Keep compat protection |
+| [PASS] in.ashinsabu.flick.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | AndroidX signature-only internal receiver protection | Automatic / none | Keep compat protection |
 | [MANUAL] android.permission.BIND_ACCESSIBILITY_SERVICE | Exported service guarded by Android. Binding permission, not requested by Flick | System Settings opt-in plus Play API declaration, listing, video and consent | Usage events cannot replace scroll deltas |
 | [FIXED] android.permission.FOREGROUND_SERVICE | Removed merged WorkManager foreground service and permission | None / no foreground-service type | Ordinary constrained workers only. Reassess before long-running or expedited jobs. |
 

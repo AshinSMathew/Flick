@@ -19,12 +19,12 @@ val policyAssets = tasks.register<Sync>("preparePrivacyPolicy") {
 
 android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/privacy"))
-    namespace = "com.anonymous.flick"
+    namespace = "in.ashinsabu.flick"
     compileSdk = 36
 
     defaultConfig {
         // Preserve installed apps and their local data across the Flick rename.
-        applicationId = "com.anonymous.scrollmeter"
+        applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 13

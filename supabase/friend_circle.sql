@@ -1,5 +1,5 @@
 -- New installs and legacy Circle upgrades: run the whole file as the project owner.
--- Current Friend Circle installs: run only from the GLOBAL UPGRADE marker to EOF.
+-- Existing installs: run the CIRCLE WINNER UPGRADE block, then GLOBAL UPGRADE to EOF.
 begin;
 create schema if not exists circle_guard;
 revoke all on schema circle_guard from public, anon, authenticated;
@@ -84,6 +84,7 @@ create policy close_week on public.circle_results for insert to anon with check 
 create table if not exists circle_guard.attempts (bucket bytea primary key, expires timestamptz, hits integer);
 alter table circle_guard.attempts enable row level security;
 revoke all on circle_guard.attempts from public,anon,authenticated;
+-- CIRCLE WINNER UPGRADE (existing guard_leave trigger calls this function)
 create or replace function circle_guard.membership() returns trigger language plpgsql
 security definer set search_path='' as $$
 declare
@@ -93,8 +94,14 @@ declare
 begin
   if tg_op='DELETE' then
     perform pg_advisory_xact_lock(old.code);
-    delete from public.circle_results where code=old.code and
-      (winner=old.username or not exists(select from public.circle_members where code=old.code));
+    if exists(select from public.circle_members where code=old.code) then
+      -- Keep the finalized week. Spaces are invalid in member usernames.
+      update public.circle_results set winner='Former member', total=null
+        where code=old.code and winner=old.username;
+    else
+      -- A new circle may reuse this code.
+      delete from public.circle_results where code=old.code;
+    end if;
     return old;
   end if;
   if abs(new.joined-(now() at time zone 'UTC')::date)>1 then raise exception 'circle_clock'; end if;
@@ -123,6 +130,8 @@ begin
   end if;
   return new;
 end $$;
+
+-- END CIRCLE WINNER UPGRADE
 
 -- Retire the separate naming trigger used by the two-file setup.
 drop trigger if exists name_circle on public.circle_members;

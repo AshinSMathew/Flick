@@ -1,6 +1,6 @@
 # AccessibilityService declaration draft
 
-[MANUAL] Ashin Sabu Mathew • Flick • com.anonymous.scrollmeter • 19 December 2026. Check current form wording against [Google Play](https://support.google.com/googleplay/android-developer/answer/10964491).
+[MANUAL] Ashin Sabu Mathew • Flick • in.ashinsabu.flick • 19 December 2026. Check current form wording against [Google Play](https://support.google.com/googleplay/android-developer/answer/10964491).
 
 [PASS] Purpose. Flick estimates vertical scrolling distance in apps chosen on the device. It shows the result in a live counter, daily summaries and weekly history. It is not primarily for disability assistance. Select No for accessibility tool.
 

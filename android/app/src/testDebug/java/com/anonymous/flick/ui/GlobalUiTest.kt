@@ -1,10 +1,10 @@
-package com.anonymous.flick.ui
+package `in`.ashinsabu.flick.ui
 
 import android.app.Application
 import androidx.compose.material3.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import com.anonymous.flick.*
+import `in`.ashinsabu.flick.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith

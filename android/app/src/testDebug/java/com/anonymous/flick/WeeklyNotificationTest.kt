@@ -1,4 +1,4 @@
-package com.anonymous.flick
+package `in`.ashinsabu.flick
 
 import android.app.Application
 import android.app.NotificationManager
@@ -79,9 +79,9 @@ class WeeklyNotificationTest {
             }).build()
         androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(config).use { helper ->
             val db = helper.writableDatabase
-            com.anonymous.flick.data.FlickDatabase.migration1To2.migrate(db)
+            `in`.ashinsabu.flick.data.FlickDatabase.migration1To2.migrate(db)
             db.execSQL("INSERT INTO PreviousDistance VALUES (1, 456)")
-            com.anonymous.flick.data.FlickDatabase.migration2To3.migrate(db)
+            `in`.ashinsabu.flick.data.FlickDatabase.migration2To3.migrate(db)
             db.query("SELECT total FROM DailyScrollStats UNION ALL SELECT total FROM PreviousDistance").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(123L, it.getLong(0))
@@ -90,10 +90,10 @@ class WeeklyNotificationTest {
             }
         }
         val db = androidx.room.Room.inMemoryDatabaseBuilder(context,
-            com.anonymous.flick.data.FlickDatabase::class.java).build()
+            `in`.ashinsabu.flick.data.FlickDatabase::class.java).build()
         try {
             val owner = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
-            val stats = com.anonymous.flick.data.ScrollStatsRepository(db, owner)
+            val stats = `in`.ashinsabu.flick.data.ScrollStatsRepository(db, owner)
             val day = LocalDate.now().minusDays(1)
             stats.record(day.toString(), "sample", 150L, false, 1L)
             assertEquals(150L, stats.completedTotal(day))
