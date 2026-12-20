@@ -60,13 +60,6 @@ class WeeklyNotificationTest {
         assertTrue(accounts.none { it.uploadDue(day) })
     }
 
-    @Test fun policyIsAvailableOffline() {
-        val app = ApplicationProvider.getApplicationContext<Context>()
-        val policy = app.assets.open("03_PRIVACY_POLICY.md").bufferedReader().use { it.readText() }
-        assertTrue(policy.contains("ashinsabu005@gmail.com"))
-        assertTrue(policy.contains("Accessibility"))
-    }
-
     @Test fun roomUpgradePreservesRowsAndSupportsDeletion() = kotlinx.coroutines.runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val config = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)

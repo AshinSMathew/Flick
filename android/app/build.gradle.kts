@@ -12,13 +12,7 @@ val localProperties = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
-val policyAssets = tasks.register<Sync>("preparePrivacyPolicy") {
-    from(rootProject.file("../docs/playstore/03_PRIVACY_POLICY.md"))
-    into(layout.buildDirectory.dir("generated/privacy"))
-}
-
 android {
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/privacy"))
     namespace = "in.ashinsabu.flick"
     compileSdk = 36
 
@@ -73,8 +67,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
-
-tasks.named("preBuild") { dependsOn(policyAssets) }
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }

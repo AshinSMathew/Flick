@@ -2,23 +2,20 @@ package `in`.ashinsabu.flick.ui
 
 import android.app.ActivityManager
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
 import `in`.ashinsabu.flick.FlickApp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PrivacyControls() {
     val app = LocalContext.current.applicationContext as FlickApp
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -32,31 +29,23 @@ internal fun PrivacyControls() {
                 message = "Open Android Settings → Apps → Flick → Notifications."
             }
         }) { Text("Notification settings") }
-        TextButton({ dialog = "policy" }) { Text("Privacy policy") }
+        TextButton({
+            val url = "https://flick.ashinsabu.in/privacy"
+            message = ""
+            try {
+                uriHandler.openUri(url)
+            } catch (_: IllegalArgumentException) {
+                message = "Open $url in a browser."
+            } catch (_: SecurityException) {
+                message = "Open $url in a browser."
+            }
+        }) { Text("Privacy policy") }
         TextButton({ dialog = "history" }) { Text("Clear local scroll history") }
         TextButton({ dialog = "delete" }) { Text("Delete profile and data", color = MaterialTheme.colorScheme.error) }
         Body("Support and reports • ashinsabu005@gmail.com")
         if (message.isNotBlank()) Body(message)
     }
-    if (dialog == "policy") {
-        val policy by produceState("Loading…") {
-            value = withContext(Dispatchers.IO) {
-                try { app.assets.open("03_PRIVACY_POLICY.md").bufferedReader().use { it.readText() } }
-                catch (_: java.io.IOException) { "Policy unavailable. Contact ashinsabu005@gmail.com." }
-            }
-        }
-        AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Privacy policy") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    policy.split("\n\n").forEach {
-                        when {
-                            it.startsWith("## ") -> Section(it.drop(3))
-                            !it.startsWith("# ") -> Body(it.trim())
-                        }
-                    }
-                }
-            }, confirmButton = { TextButton({ dialog = "" }) { Text("Close") } })
-    } else if (dialog.isNotEmpty()) {
+    if (dialog.isNotEmpty()) {
         val all = dialog == "delete"
         AlertDialog(onDismissRequest = { if (!busy) dialog = "" },
             title = { Text(if (all) "Delete profile and data?" else "Clear scroll history?") },

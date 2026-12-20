@@ -1,9 +1,0 @@
-# APK to Play migration | 19 December 2026
-
-- [PASS] Public APK inspected read-only. Package remains `in.ashinsabu.flick`. Latest public release found was 1.3.1, versionCode 12. It was signed with SHA-256 certificate `6b49d00efda1e7aab53ab65dc5d65de8b3eaaa4ad6bba243d9acdcc62467b7c2`.
-- [PASS] Current build preserves that application ID. Default version is 1.4.0 code 13. It preserves Room database name and version, DataStore preference name, service identity and existing shared preferences. No destructive Room migration was added. Backup transfer rules now exclude app data.
-- [MANUAL] Recover the original APK signing key from secure backups. Confirm its SHA-256 certificate privately. Configure Play App Signing to preserve compatibility where Console permits importing the existing key. Use a distinct upload key. Review Google's current key-import procedure with account access.
-- [FAIL] The signed key was not found in the working repository or available build environment. A signed Play update could not be produced. Do not upload the current unsigned bundle.
-- [MANUAL] If Google Play cannot accept the old key, existing sideloaded installs will reject a differently signed update. Users may have to export or record data, uninstall and install from Play, then restore manually where the app supports it. There is no safe automated migration across signatures.
-- [UNTESTED] Device upgrade from the actual previous APK, retention of local history/memberships, and overlay calibration behavior require a physical test. The persisted calibration was not found in the reviewed source. Do not promise preservation of that setting.
-- [MANUAL] Check version codes across all tracks and use a higher code for every upload. Coordinate parallel APK releases so users do not receive an incompatible newer code or signing key. Keep legacy APK distribution separate from Play update behavior.
