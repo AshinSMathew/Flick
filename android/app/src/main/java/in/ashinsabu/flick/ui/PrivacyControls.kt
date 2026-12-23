@@ -68,6 +68,7 @@ internal fun PrivacyControls() {
                                 app.global.deleteMembership()
                                 check(app.getSystemService(ActivityManager::class.java).clearApplicationUserData())
                             } else {
+                                check(app.preferences.saveJourney(""))
                                 app.stats.clearHistory()
                                 message = "Local scroll history cleared."
                             }

@@ -132,6 +132,9 @@ internal fun SettingsScreen(
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
     }
+    ExpandablePanel("Scroll Journey", Mark.World) {
+        JourneyOrigin(config.journeyRoute, prefs)
+    }
     ExpandablePanel("Appearance", Mark.Appearance) {
         ThemeChoice.entries.forEach { choice ->
             Row(verticalAlignment = Alignment.CenterVertically) {

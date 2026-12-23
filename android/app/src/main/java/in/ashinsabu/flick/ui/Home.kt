@@ -68,6 +68,7 @@ internal fun Home(
         if (status.overlayError) Body("Android couldn’t display the floating counter.")
         Summary(data)
     }
+    ScrollJourney(prefs.journeyRoute)
     if (editing) LimitDialog(prefs, preferences, installed) { editing = false }
 }
 

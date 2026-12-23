@@ -43,7 +43,7 @@ class FlickApp : Application() {
     val preferences by lazy { Preferences(this, scope) }
     val stats by lazy {
         val db = Room.databaseBuilder(this, FlickDatabase::class.java, "scroll_stats.db")
-            .addMigrations(FlickDatabase.migration1To2, FlickDatabase.migration2To3).build()
+            .addMigrations(FlickDatabase.migration1To2, FlickDatabase.migration2To3, FlickDatabase.migration3To4).build()
         ScrollStatsRepository(db, scope).apply { selectDay(today.value.toString()) }
     }
     private val safety by lazy { getSharedPreferences("community", MODE_PRIVATE) }
@@ -72,6 +72,7 @@ class FlickApp : Application() {
             }
         }
         scope.launch { limitNotifier.monitor() }
+        scope.launch { monitorJourney() }
         scope.launch {
             val local = preferences.state.mapNotNull { settings ->
                 settings?.let { GlobalProfile(it.username, it.countryCode) }

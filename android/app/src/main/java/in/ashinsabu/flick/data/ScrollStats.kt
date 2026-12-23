@@ -37,10 +37,19 @@ data class DailyScrollStats(
 data class PreviousDistance(@PrimaryKey val id: Int = 1, val total: Long)
 
 @Entity
+data class LifetimeDistance(@PrimaryKey val id: Int = 1, val total: Long)
+
+@Entity
 data class ClosedDay(@PrimaryKey val date: String, val total: Long)
 
 @Dao
 interface ScrollStatsDao {
+    @Query("SELECT total FROM LifetimeDistance WHERE id = 1")
+    suspend fun lifetime(): Long?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveLifetime(value: LifetimeDistance)
+
     @Query("SELECT total FROM ClosedDay WHERE date = :day")
     suspend fun archived(day: String): Long?
 
@@ -74,9 +83,20 @@ interface ScrollStatsDao {
 
 }
 
-@Database(entities = [DailyScrollStats::class, PreviousDistance::class, ClosedDay::class], version = 3, exportSchema = false)
+@Database(entities = [DailyScrollStats::class, PreviousDistance::class, ClosedDay::class, LifetimeDistance::class], version = 4, exportSchema = false)
 abstract class FlickDatabase : RoomDatabase() {
     companion object {
+        val migration3To4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE LifetimeDistance (id INTEGER NOT NULL PRIMARY KEY, total INTEGER NOT NULL)")
+                // ClosedDay is a retry cache of distances already rolled into PreviousDistance.
+                db.execSQL("""
+                    INSERT INTO LifetimeDistance (id, total)
+                    SELECT 1, COALESCE((SELECT total FROM PreviousDistance WHERE id = 1), 0)
+                        + COALESCE((SELECT SUM(total) FROM DailyScrollStats), 0)
+                """)
+            }
+        }
         val migration2To3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE ClosedDay (date TEXT NOT NULL PRIMARY KEY, total INTEGER NOT NULL)")
@@ -106,6 +126,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
     private val committed = mutableMapOf<Pair<String, String>, DailyScrollStats>()
     private val pending = mutableMapOf<Pair<String, String>, DailyScrollStats>()
     private var loadedWeek: LocalDate? = null
+    val lifetime = MutableStateFlow<Long?>(null)
     val previousDistance = MutableStateFlow(0L)
     private var scheduled: Job? = null
     val rows = MutableStateFlow<List<DailyScrollStats>>(emptyList())
@@ -149,6 +170,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
         pending.clear()
         committed.clear()
         loadedWeek = null
+        lifetime.value = 0L
         previousDistance.value = 0
         rows.value = emptyList()
         todayRows.value = emptyList()
@@ -172,7 +194,13 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
             val batch = pending.toMap()
             val refresh = loadedWeek != start || batch.values.any { it.date < from || it.date >= until }
             if (refresh || batch.isNotEmpty()) {
-                val snapshot = db.withTransaction {
+                // Publish only committed batches. New events during the transaction stay pending.
+                val (total, snapshot) = db.withTransaction {
+                    val old = dao.lifetime() ?: 0L
+                    val updated = batch.values.fold(old) { sum, row ->
+                        sum + minOf(row.total, Long.MAX_VALUE - sum)
+                    }
+                    if (updated != old) dao.saveLifetime(LifetimeDistance(total = updated))
                     for (row in batch.values) {
                         if (dao.insert(row) == -1L) {
                             dao.increment(row.date, row.packageId, row.total, row.pixelDistance,
@@ -180,7 +208,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
                         }
                     }
                     // Roll expired rows into a single counter atomically, including late writes.
-                    if (refresh) {
+                    updated to if (refresh) {
                         val (week, expired) = dao.all().partition { it.date >= from && it.date < until }
                         val previous = (dao.previous() ?: 0L) + expired.sumOf { it.total }
                         val cutoff = LocalDate.now().minusDays(10).toString()
@@ -197,6 +225,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
                         week to previous
                     } else null
                 }
+                lifetime.value = total
                 if (snapshot != null) {
                     committed.clear()
                     snapshot.first.associateByTo(committed) { it.date to it.packageId }

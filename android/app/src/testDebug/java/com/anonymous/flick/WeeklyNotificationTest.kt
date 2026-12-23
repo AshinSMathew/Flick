@@ -75,6 +75,12 @@ class WeeklyNotificationTest {
             `in`.ashinsabu.flick.data.FlickDatabase.migration1To2.migrate(db)
             db.execSQL("INSERT INTO PreviousDistance VALUES (1, 456)")
             `in`.ashinsabu.flick.data.FlickDatabase.migration2To3.migrate(db)
+            db.execSQL("INSERT INTO ClosedDay VALUES ('2026-12-12', 456)")
+            `in`.ashinsabu.flick.data.FlickDatabase.migration3To4.migrate(db)
+            db.query("SELECT total FROM LifetimeDistance").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(579L, it.getLong(0))
+            }
             db.query("SELECT total FROM DailyScrollStats UNION ALL SELECT total FROM PreviousDistance").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(123L, it.getLong(0))
@@ -90,7 +96,18 @@ class WeeklyNotificationTest {
             val day = LocalDate.now().minusDays(1)
             stats.record(day.toString(), "sample", 150L, false, 1L)
             assertEquals(150L, stats.completedTotal(day))
+            val old = LocalDate.now().minusWeeks(2)
+            stats.record(old.toString(), "older", 55L, true, 1L)
+            stats.flush()
+            stats.selectDay(LocalDate.now().toString())
+            stats.flush()
+            assertEquals(205L, stats.lifetime.value)
+            assertEquals(205L, db.stats().lifetime())
+            val restarted = `in`.ashinsabu.flick.data.ScrollStatsRepository(db, owner)
+            restarted.flush()
+            assertEquals(205L, restarted.lifetime.value)
             stats.clearHistory()
+            assertEquals(0L, stats.lifetime.value)
             assertEquals(0L, stats.completedTotal(day))
         } finally { db.close() }
     }

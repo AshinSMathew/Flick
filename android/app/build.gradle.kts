@@ -38,6 +38,9 @@ android {
     if (file("debug.keystore").exists()) {
         signingConfigs.getByName("debug") { storeFile = file("debug.keystore") }
     }
+    buildTypes.getByName("debug") {
+        applicationIdSuffix = ".debug"
+    }
     val releaseKey = signingConfigs.create("privateRelease") {
         storeFile = System.getenv("SCROLL_STORE_FILE")?.let { file(it) }
         storePassword = System.getenv("SCROLL_STORE_PASSWORD")

@@ -37,6 +37,7 @@ data class Settings(
     val appLimits: Map<LimitScope, Int> = emptyMap(),
     val username: String = "",
     val countryCode: String = "",
+    val journeyRoute: String = "",
     val sentAlerts: Set<String> = emptySet(),
 )
 
@@ -63,6 +64,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val username = stringPreferencesKey("username")
     private fun limitKey(scope: LimitScope) = appLimitKeys[scope] ?: intPreferencesKey("limit_app_${scope.packageId}")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
+    private val route = stringPreferencesKey("journey_route_v1")
     private val paused = booleanPreferencesKey("paused")
     val state = MutableStateFlow<Settings?>(null)
     val error = MutableStateFlow(false)
@@ -83,6 +85,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     y = values[y] ?: defaults.y,
                     theme = ThemeChoice.entries.find { it.name == values[theme] } ?: defaults.theme,
                     onboarding = values[onboarding] ?: defaults.onboarding,
+                    journeyRoute = values[route].orEmpty(),
                     paused = values[paused] ?: defaults.paused,
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
                     appLimits = values[apps].orEmpty().mapNotNull { id ->
@@ -140,6 +143,18 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     }
 
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }
+    suspend fun saveJourney(encoded: String, expected: String? = null): Boolean {
+        var changed = false
+        try {
+            context.store.edit {
+                if (expected == null || it[route] == expected) {
+                    it[route] = encoded
+                    changed = true
+                }
+            }
+        } catch (_: IOException) { return false }
+        return changed
+    }
     fun pause(value: Boolean) = edit { it[paused] = value }
     fun overlay(enabled: Boolean) = edit { it[overlay] = enabled }
     fun size(value: Float) = edit { it[size] = value }
