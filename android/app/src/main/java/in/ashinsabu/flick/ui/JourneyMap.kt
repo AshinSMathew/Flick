@@ -1,6 +1,8 @@
 package `in`.ashinsabu.flick.ui
 
 import android.graphics.Paint
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.foundation.Canvas
@@ -33,6 +35,8 @@ internal fun JourneyMap(atlas: Atlas, progress: Progress, current: String) {
     var localView by remember { mutableStateOf(false) }
     val moved = zoom != 1f || pan != Offset.Zero
     val route = atlas.route
+    val frame = remember(route) { Animatable(.83f) }
+    LaunchedEffect(route) { frame.animateTo(1f,tween(380)) }
     val travelled = remember(route, progress) {
         route.path.take(progress.vertex+1) + progress.position
     }
@@ -74,7 +78,7 @@ internal fun JourneyMap(atlas: Atlas, progress: Progress, current: String) {
                 }
             }) {
             if (size.width <= 0 || size.height <= 0) return@Canvas
-            val map = Projector(focus, size.width, size.height, zoom, pan)
+            val map = Projector(focus, size.width, size.height, zoom * frame.value, pan)
             val canvas = drawContext.canvas.nativeCanvas
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE

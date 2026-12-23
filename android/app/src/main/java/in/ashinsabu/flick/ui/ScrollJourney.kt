@@ -34,11 +34,13 @@ internal fun ScrollJourney(encoded: String) {
     val origin = remember(encoded) { Route.origin(encoded) }
     Panel {
         Section("Scroll Journey")
+        Text("Your thumb has been travelling. Let's see how far.", style = meterType.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         val distance = total ?: return@Panel
         val hasTrip = remember(encoded) { "\n#trip1\n" in encoded }
-        if (origin == null || !hasTrip) {
-            Body(if (origin == null) "Choose two cities to see how far your scrolling takes you."
-                else "Starting in " + origin.label)
+        var editing by rememberSaveable(encoded) { mutableStateOf(false) }
+        if (origin == null || !hasTrip || editing) {
+            JourneyPlanner(origin, hasTrip) { editing = false }
         } else key(encoded) {
             var failed by remember { mutableStateOf(false) }
             val atlas by produceState<Atlas?>(null) {
@@ -46,21 +48,18 @@ internal fun ScrollJourney(encoded: String) {
                     val route = Route.decode(encoded) ?: return@withContext null
                     val countries = setOf(origin.country,route.end.country)
                     val lines = countries.flatMap { loadLines(app,it) }
-                    val cities = try {
-                        app.assets.open("journey/cities.tsv").bufferedReader().useLines { rows ->
-                            rows.filter { it.substringAfter('\t').substringBefore('\t') in countries }
-                                .map(City::parse).sortedByDescending { it.population }.toList()
-                        }
-                    } catch (_: IOException) { emptyList() }
-                    Atlas(lines, cities.ifEmpty { listOf(origin,route.end) }, route)
+                    val cities = try { countries.flatMap { app.places.labels(it) } }
+                    catch (_: IOException) { emptyList() }
+                    catch (_: android.database.SQLException) { emptyList() }
+                    Atlas(lines, (listOf(origin,route.end) + cities).distinctBy { it.at }, route)
                 }
                 failed = value == null
             }
             val data = atlas
             if (data != null) JourneyDetail(data, distance)
             else Body(if (failed) "Choose a new route." else "Preparing your route…")
+            OutlinedButton(onClick = { editing = true }) { Text("New journey") }
         }
-        JourneyOrigin(encoded, app.preferences, compact = true)
     }
 }
 
@@ -106,6 +105,6 @@ private fun JourneyDetail(atlas: Atlas, distance: Long) {
         Text("Now · " + current, style = meterType.titleMedium)
         Body(journeyDistance(state.remaining) + " to go")
     }
-    Text((if (route.byRoad) "Estimated road route" else "Direct distance") + " · Virtual journey · Natural Earth",
+    Text((if (route.byRoad) "Estimated road route" else "Direct distance") + " · Virtual journey",
         style = meterType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

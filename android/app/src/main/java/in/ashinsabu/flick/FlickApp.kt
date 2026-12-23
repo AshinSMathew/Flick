@@ -1,6 +1,7 @@
 package `in`.ashinsabu.flick
 
 import android.app.Application
+import `in`.ashinsabu.flick.journey.PlaceIndex
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,6 +37,7 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val places by lazy { PlaceIndex(this) }
     internal val global by lazy { GlobalBoard(this) }
     internal val circle by lazy { FriendCircle(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

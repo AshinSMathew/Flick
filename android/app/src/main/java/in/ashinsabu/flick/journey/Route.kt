@@ -7,6 +7,8 @@ internal const val KM = 1_000_000_000L // micrometres
 private const val RADIUS = 6371.0088
 
 internal data class Point(val lat: Double, val lon: Double) {
+    init { require(lat in -90.0..90.0 && lon in -180.0..180.0) }
+
     fun angle(other: Point): Double {
         val a = Math.toRadians(lat)
         val b = Math.toRadians(other.lat)
@@ -50,8 +52,12 @@ internal data class City(val name: String, val country: String, val region: Stri
     }
 }
 
+private val punctuation = Regex("[^\\p{L}\\p{N}]+")
+private val accents = Regex("\\p{M}+")
 internal fun String.searchKey() = Normalizer.normalize(lowercase(), Normalizer.Form.NFD)
-    .replace(Regex("\\p{M}+"), "")
+    .replace(accents, "")
+    .replace("\u00df","ss").replace('\u0142','l').replace('\u00f8','o').replace('\u0111','d')
+    .replace("\u00e6","ae").replace("\u0153","oe").replace(punctuation," ").trim()
 
 internal data class Progress(val position: Point, val covered: Long, val remaining: Long, val vertex: Int) {
     val arrived get() = remaining == 0L

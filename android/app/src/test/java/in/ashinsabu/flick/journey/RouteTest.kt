@@ -39,15 +39,15 @@ class RouteTest {
     }
 
     @Test fun actualCitiesAndRoadsRoundTrip() {
-        val cities = File("src/main/assets/journey/cities.tsv").readLines().map(City::parse)
-        val start = cities.first { it.name == "New Delhi" }
+        val start = City("New Delhi","India","Delhi","Asia",Point(28.63576,77.22445),317797)
+        val end = City("Jaipur","India","Rajasthan","Asia",Point(26.91962,75.78781),3046163)
         val lines = readRegion(File("src/main/assets/journey/regions.bin").inputStream(),start.country)
-        val trip = cities.filter { it.country == start.country && it.at != start.at }
-            .sortedBy { it.at.distance(start.at) }.take(10).asSequence()
-            .map { Route.plan(start,it,lines) }.first { it.byRoad }
+        val trip = Route.plan(start,end,lines)
+        assertTrue(trip.byRoad)
+        assertTrue(trip.length > start.at.distance(end.at))
         assertEquals(trip.path,Route.decode(trip.encode())!!.path)
         assertEquals(trip.end.at,trip.progress(trip.length).position)
-        assertFalse(Route.plan(start,cities.first { it.name == "Tokyo" },emptyList()).byRoad)
+        assertFalse(Route.plan(start,b,emptyList()).byRoad)
     }
 
     @Test fun followsRoadBendsAndFindsNearestPlace() {

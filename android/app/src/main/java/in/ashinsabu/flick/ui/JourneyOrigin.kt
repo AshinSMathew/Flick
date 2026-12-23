@@ -1,222 +1,246 @@
 package `in`.ashinsabu.flick.ui
 
 import android.Manifest
-import `in`.ashinsabu.flick.FlickApp
-import android.os.Build
-import android.content.Context
 import android.content.pm.PackageManager
-import android.location.LocationManager
-import android.os.CancellationSignal
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.alpha
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.location.LocationManagerCompat
-import `in`.ashinsabu.flick.data.Preferences
+import `in`.ashinsabu.flick.FlickApp
 import `in`.ashinsabu.flick.journey.*
 import kotlinx.coroutines.*
-import kotlin.coroutines.resume
 
-private const val permission = Manifest.permission.ACCESS_COARSE_LOCATION
-
-internal fun canLocate(context: Context) =
-    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-
-// Only the nearest catalogue city is returned. No geocoder or coordinates leave the device.
-private suspend fun nearbyCity(context: Context, cities: List<City>): City? {
-    val manager = context.getSystemService(LocationManager::class.java) ?: return null
-    val point = try {
-        if (!canLocate(context) || !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) return null
-        withTimeoutOrNull(9000) {
-            suspendCancellableCoroutine<Point?> { result ->
-                val cancel = CancellationSignal()
-                result.invokeOnCancellation { cancel.cancel() }
-                LocationManagerCompat.getCurrentLocation(manager, LocationManager.NETWORK_PROVIDER,
-                    cancel, ContextCompat.getMainExecutor(context)) { location ->
-                    if (result.isActive) result.resume(location?.let { Point(it.latitude, it.longitude) })
-                }
+@Composable
+internal fun JourneyPlanner(origin: City?, replacing: Boolean, close: () -> Unit) {
+    val app = LocalContext.current.applicationContext as FlickApp
+    val prefs = app.preferences
+    val scope = rememberCoroutineScope()
+    var start by rememberSaveable { mutableStateOf(origin?.encode()) }
+    var end by rememberSaveable { mutableStateOf<String?>(null) }
+    var active by remember { mutableIntStateOf(-1) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val from = remember(start) { start?.let(City::parse) }
+    val to = remember(end) { end?.let(City::parse) }
+    val same = from != null && to != null && (from.at == to.at || from.label == to.label)
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val index = app.places
+    val previewMap by produceState<Atlas?>(null, from, to) {
+        value = null
+        if (from != null && to != null && !same) value = withContext(Dispatchers.Default) {
+            val lines = setOf(from.country,to.country).flatMap { loadLines(app,it) }
+            val route = Route.plan(from,to,lines)
+            Atlas(lines,listOf(from,to),route)
+        }
+    }
+    val preview = previewMap?.route?.takeIf { it.start == from && it.end == to }
+    PlaceField("From", from, index, active == 0, !saving, { active = 0 }, { active = -1 }) {
+        start = it.encode()
+        active = -1
+    }
+    PlaceField("To", to, index, active == 1, !saving, { active = 1 }, { active = -1 }) {
+        end = it.encode()
+        active = -1
+    }
+    when {
+        same -> Body("Choose a different destination.")
+        preview != null -> Body(journeyDistance(preview.length) +
+            if (preview.byRoad) " · Estimated route" else " · Direct distance")
+        from != null && to != null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    if (preview != null && active < 0) {
+        val atlas = previewMap
+        if (atlas != null) key(preview) {
+            Box(Modifier.fillMaxWidth().height(178.dp)) {
+                JourneyMap(atlas, preview.progress(0), preview.start.name)
             }
         }
-    } catch (_: SecurityException) { null }
-      catch (_: IllegalArgumentException) { null } ?: return null
-    return withContext(Dispatchers.Default) {
-        cities.minByOrNull { it.at.angle(point) }?.takeIf { it.at.distance(point) <= 150*KM }
     }
-}
-
-@Composable
-internal fun JourneyOrigin(saved: String, prefs: Preferences, compact: Boolean = false) {
-    val origin = remember(saved) { if (saved.isEmpty()) null else Route.origin(saved) }
-    var open by rememberSaveable { mutableStateOf(false) }
-    val app = LocalContext.current.applicationContext as FlickApp
-    val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val destination = remember(saved) {
-        if ("\n#trip1\n" in saved) Route.origin(saved.substringAfter('\n')) else null
-    }
-    if (!compact && origin != null) Body(origin.name + (destination?.let { " → " + it.name } ?: ""))
-    OutlinedButton(onClick = { open = true }) {
-        Text(when {
-            destination != null -> "New journey"
-            origin != null -> "Choose destination"
-            else -> "Plan journey"
-        })
-    }
-    if (open) CityPicker(origin, destination != null, { open = false }) { route ->
-        app.stats.flush()
-        val baseline = app.stats.lifetime.value
-        if (baseline == null || app.stats.error.value) false else {
-            if (prefs.saveJourney(route.encode(from = baseline))) {
-                open = false
+    if (error) Body("Couldn’t save your journey. Try again.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = preview != null && !saving && active < 0, onClick = {
+            if (preview == null) return@Button
+            saving = true
+            error = false
+            scope.launch {
+                app.stats.flush()
+                val baseline = app.stats.lifetime.value
+                if (baseline == null || app.stats.error.value ||
+                    !prefs.saveJourney(preview.encode(from = baseline))) {
+                    error = true
+                    saving = false
+                    return@launch
+                }
                 if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app,
-                        Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    permissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    request.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                true
-            } else false
-        }
+                close()
+            }
+        }) { Text(if (saving) "Starting…" else if (replacing) "Replace journey" else "Start journey") }
+        if (replacing) TextButton(onClick = close, enabled = !saving) { Text("Cancel") }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun CityPicker(origin: City?, replacing: Boolean, close: () -> Unit, save: suspend (Route) -> Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var start by remember { mutableStateOf(origin) }
-    var end by remember { mutableStateOf<City?>(null) }
-    var editingStart by remember { mutableStateOf(origin == null) }
+internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expanded: Boolean,
+                        enabled: Boolean, focus: () -> Unit, collapse: () -> Unit, select: (City) -> Unit) {
+    val manager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var query by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var locating by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf("") }
-    var locatingJob by remember { mutableStateOf<Job?>(null) }
-    fun select(city: City) {
-        if (editingStart) {
-            start = city
-            editingStart = false
-            end = null
-        } else if (city.at == start?.at) {
-            notice = "Choose a different destination."
-            return
-        } else end = city
-        notice = ""
+    var results by remember { mutableStateOf<List<City>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf("") }
+    val term = query.trim()
+    val searching = expanded && term.searchKey().length >= 2
+    val bring = remember { BringIntoViewRequester() }
+    val height = (LocalConfiguration.current.screenHeightDp * .27f).coerceIn(112f,212f).dp
+    fun dismiss() {
+        manager.clearFocus()
+        keyboard?.hide()
         query = ""
+        collapse()
     }
-    val catalog by produceState<List<Pair<City,String>>?>(null) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.assets.open("journey/cities.tsv").bufferedReader().useLines { lines ->
-                    lines.map { City.parse(it) }.map { it to it.label.searchKey() }.toList()
-                }
-            }.getOrDefault(emptyList())
+    val requester = remember { FocusRequester() }
+    BackHandler(enabled = expanded) { dismiss() }
+    LaunchedEffect(expanded) {
+        if (expanded) requester.requestFocus() else query = ""
+    }
+    LaunchedEffect(expanded,term,index) {
+        loading = false
+        failed = false
+        if (!searching) {
+            ready = ""
+            delay(130)
+            results = null
+            return@LaunchedEffect
+        }
+        delay(150)
+        val skeleton = launch {
+            delay(180)
+            if (results == null) loading = true
+        }
+        try {
+            results = index.search(term)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: java.io.IOException) {
+            failed = true
+            results = emptyList()
+        } catch (_: android.database.SQLException) {
+            failed = true
+            results = emptyList()
+        } finally {
+            skeleton.cancel()
+            loading = false
+        }
+        ready = term
+    }
+    val show = searching && (results != null || loading)
+    LaunchedEffect(show) {
+        if (show) {
+            delay(190)
+            bring.bringIntoView()
         }
     }
-    val matches by produceState(emptyList<City>(), query, catalog) {
-        val key = query.trim().searchKey()
-        val all = catalog.orEmpty()
-        value = withContext(Dispatchers.Default) {
-            all.asSequence().filter { key in it.second }.sortedBy { it.second.indexOf(key) }
-                .take(60).map { it.first }.toList()
-        }
-    }
-    fun locate() {
-        locatingJob = scope.launch {
-            locating = true
-            notice = ""
-            val city = nearbyCity(context, catalog.orEmpty().map { it.first })
-            locating = false
-            if (city != null) select(city) else notice = "No nearby city found. Search by name."
-        }
-    }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it && editingStart) locate() else if (!it) notice = "Location off. Search by name."
-    }
-    val from = start
-    val to = end
-    val route by produceState<Route?>(null,from,to) {
-        value = null
-        if (from != null && to != null) value = withContext(Dispatchers.Default) {
-            Route.plan(from,to,if (from.country == to.country) loadLines(context,from.country) else emptyList())
-        }
-    }
-    val preview = route?.takeIf { it.start == from && it.end == to }
-    AlertDialog(onDismissRequest = { if (!busy) close() },
-        title = { Text(when {
-            editingStart -> "Starting city"
-            to == null -> "Destination"
-            else -> "Your journey"
-        }) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!editingStart && from != null) {
-                    Text("From · " + from.label)
-                    if (to == null) TextButton(onClick = {
-                        editingStart = true
-                        query = ""
-                        notice = ""
-                    }) { Text("Change start") }
-                }
-                if (to != null) {
-                    Text("To · " + to.label)
-                    if (preview == null) LinearProgressIndicator() else {
-                        Text(journeyDistance(preview.length), style = meterType.headlineSmall)
-                        Body(if (preview.byRoad) "Estimated road route" else "Direct distance · No connected road route available")
-                        Body(if (replacing) "This replaces your trip. Your lifetime total stays the same."
-                            else "Only new scrolling counts. Allow notifications for an arrival alert.")
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(bring)) {
+        val field = Modifier.fillMaxWidth().testTag("journey-" + label)
+        if (expanded) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it.take(90) },
+                label = { Text(label) },
+                placeholder = { Text("Search city, place or country", style = meterType.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                trailingIcon = {
+                    TextButton(onClick = { if (query.isEmpty()) dismiss() else query = "" }) {
+                        Text(if (query.isEmpty()) "Close" else "Clear")
                     }
-                } else {
-                    if (editingStart) {
-                        Body("Use approximate location once to suggest a city, or search offline.")
-                        TextButton(enabled = !catalog.isNullOrEmpty() && !locating, onClick = {
-                            if (canLocate(context)) locate() else request.launch(permission)
-                        }) { Text(if (locating) "Finding city…" else "Use approximate location") }
-                    }
-                    OutlinedTextField(query, {
-                        locatingJob?.cancel()
-                        locating = false
-                        notice = ""
-                        query = it
-                    }, label = { Text("Search city or country") }, singleLine = true)
-                    when {
-                        catalog == null -> LinearProgressIndicator()
-                        catalog.isNullOrEmpty() -> Body("The city list is unavailable.")
-                        matches.isEmpty() -> Body("Try a nearby city.")
-                        else -> LazyColumn(Modifier.heightIn(max = 220.dp)) {
-                            items(matches) { item ->
-                                Text(item.label, Modifier.fillMaxWidth().clickable {
-                                    locatingJob?.cancel()
-                                    locating = false
-                                    select(item)
-                                }.heightIn(min = 48.dp).padding(vertical = 12.dp))
+                },
+                modifier = field.focusRequester(requester),
+                enabled = enabled, singleLine = true
+            )
+        } else {
+            OutlinedButton(onClick = focus, enabled = enabled, modifier = field.heightIn(min = 60.dp),
+                shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(14.dp,8.dp)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                    Text(label, style = meterType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(selected?.label ?: "Choose a place", style = meterType.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                Text("⌄", style = meterType.titleMedium)
+            }
+        }
+        AnimatedVisibility(show, enter = expandVertically(tween(170)) + fadeIn(tween(130)),
+            exit = shrinkVertically(tween(120)) + fadeOut(tween(90))) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                val rows = results.orEmpty()
+                when {
+                    loading -> SearchSkeleton()
+                    failed -> Box(Modifier.padding(16.dp)) { Body("Place search unavailable. Try again.") }
+                    rows.isEmpty() -> Box(Modifier.padding(16.dp)) { Body("No matching places found") }
+                    else -> {
+                        val alpha by animateFloatAsState(if (ready == term) 1f else .55f,
+                            animationSpec = tween(130), label = "Suggestions")
+                        val scroll = rememberLazyListState()
+                        LaunchedEffect(ready) { scroll.scrollToItem(0) }
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = height)
+                            .alpha(alpha).animateContentSize(tween(150)), state = scroll) {
+                            items(rows) { city ->
+                                Column(Modifier.fillMaxWidth().clickable(enabled = ready == term) {
+                                    dismiss()
+                                    select(city)
+                                }.padding(horizontal = 15.dp, vertical = 9.dp)) {
+                                    Text(city.name, style = meterType.titleMedium)
+                                    Text(listOf(city.region, city.country).filter { it.isNotBlank() && it != city.name }
+                                        .distinct().joinToString(", ").ifBlank { city.country },
+                                        style = meterType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
-                if (notice.isNotEmpty()) Body(notice)
             }
-        }, confirmButton = {
-            if (preview != null) TextButton(enabled = !busy, onClick = {
-                busy = true
-                scope.launch {
-                    if (!save(preview)) {
-                        busy = false
-                        notice = "Couldn’t save the trip. Try again."
-                    }
-                }
-            }) { Text(if (busy) "Starting…" else "Start journey") }
-        }, dismissButton = {
-            TextButton(enabled = !busy, onClick = { if (to == null) close() else end = null }) {
-                Text(if (to == null) "Cancel" else "Back")
-            }
-        })
+        }
+    }
+}
+
+@Composable
+private fun SearchSkeleton() {
+    val transition = rememberInfiniteTransition(label = "Finding places")
+    val opacity by transition.animateFloat(.08f,.2f,
+        infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "Place pulse")
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(3) { i ->
+            Box(Modifier.fillMaxWidth(.65f-i*.1f).height(12.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = opacity), MaterialTheme.shapes.small))
+        }
+    }
 }

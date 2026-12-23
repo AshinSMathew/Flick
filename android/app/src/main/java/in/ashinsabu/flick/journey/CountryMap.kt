@@ -15,6 +15,17 @@ internal class MapLine(val type: Int, val points: List<Point>) {
     val east = points.maxOf { it.lon }
 }
 
+// Zigzag varints keep short signed coordinate deltas compact.
+private fun DataInputStream.coordinateDelta(): Int {
+    var result = 0
+    for (shift in 0..28 step 7) {
+        val next = readUnsignedByte()
+        result = result or ((next and 127) shl shift)
+        if (next < 128) return (result ushr 1) xor -(result and 1)
+    }
+    throw java.io.IOException("Invalid map coordinate")
+}
+
 internal fun readRegion(stream: InputStream, country: String): List<MapLine> =
     DataInputStream(stream.buffered()).use { input ->
         while (input.available() > 0) {
@@ -34,8 +45,8 @@ internal fun readRegion(stream: InputStream, country: String): List<MapLine> =
                         var lat = 0
                         var lon = 0
                         add(MapLine(kind, List(data.readUnsignedShort()) {
-                            lat += data.readInt()
-                            lon += data.readInt()
+                            lat += data.coordinateDelta()
+                            lon += data.coordinateDelta()
                             Point(lat / 10000.0, lon / 10000.0)
                         }))
                     }

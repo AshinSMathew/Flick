@@ -1,5 +1,6 @@
 package `in`.ashinsabu.flick.ui
 
+import androidx.compose.ui.text.withLink
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.stateDescription
@@ -132,9 +133,6 @@ internal fun SettingsScreen(
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
     }
-    ExpandablePanel("Scroll Journey", Mark.World) {
-        JourneyOrigin(config.journeyRoute, prefs)
-    }
     ExpandablePanel("Appearance", Mark.Appearance) {
         ThemeChoice.entries.forEach { choice ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,6 +147,17 @@ internal fun SettingsScreen(
     }
     ExpandablePanel("Profile", Mark.Friends) { ProfileEditor(config, prefs) }
     PrivacyControls()
+    ExpandablePanel("Map licences", Mark.World) {
+        Body("Place names and coordinates adapted from GeoNames. Flick filters and indexes the data for offline use.")
+        androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
+            withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.geonames.org/")) { append("GeoNames") }
+            append("  ·  ")
+            withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://creativecommons.org/licenses/by/4.0/")) {
+                append("CC BY 4.0")
+            }
+        }, style = meterType.bodyMedium.copy(color = MaterialTheme.colorScheme.primary))
+        Body("Roads and boundaries from Natural Earth (public domain).")
+    }
     if (showDisclosure) TrackingDisclosure({
         showDisclosure = false
         prefs.consentToTracking(true)
