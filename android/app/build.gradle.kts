@@ -21,8 +21,8 @@ android {
         applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 13
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.4.0")
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 14
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.0")
         for (key in listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")) {
             val value = (localProperties.getProperty(key) ?: providers.gradleProperty(key).orNull).orEmpty().trim()
             if (key == "SUPABASE_PUBLISHABLE_KEY") {
