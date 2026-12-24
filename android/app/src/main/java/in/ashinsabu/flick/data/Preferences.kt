@@ -38,6 +38,7 @@ data class Settings(
     val username: String = "",
     val countryCode: String = "",
     val journeyRoute: String = "",
+    val journeySeen: Long = 0L,
     val sentAlerts: Set<String> = emptySet(),
 )
 
@@ -64,6 +65,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     private val username = stringPreferencesKey("username")
     private fun limitKey(scope: LimitScope) = appLimitKeys[scope] ?: intPreferencesKey("limit_app_${scope.packageId}")
     private val receipts = stringSetPreferencesKey("sent_limit_alerts")
+    private val seen = androidx.datastore.preferences.core.longPreferencesKey("journey_displayed_um")
     private val route = stringPreferencesKey("journey_route_v1")
     private val paused = booleanPreferencesKey("paused")
     val state = MutableStateFlow<Settings?>(null)
@@ -86,6 +88,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                     theme = ThemeChoice.entries.find { it.name == values[theme] } ?: defaults.theme,
                     onboarding = values[onboarding] ?: defaults.onboarding,
                     journeyRoute = values[route].orEmpty(),
+                    journeySeen = values[seen] ?: 0L,
                     paused = values[paused] ?: defaults.paused,
                     dailyLimitMetres = values[limit] ?: defaults.dailyLimitMetres,
                     appLimits = values[apps].orEmpty().mapNotNull { id ->
@@ -143,11 +146,16 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
     }
 
     fun tracking(enabled: Boolean) = edit { it[tracking] = enabled }
+    fun displayedJourney(expected: String, distance: Long) = edit {
+        if (it[route] == expected && distance > (it[seen] ?: 0L)) it[seen] = distance
+    }
+
     suspend fun saveJourney(encoded: String, expected: String? = null): Boolean {
         var changed = false
         try {
             context.store.edit {
-                if (expected == null || it[route] == expected) {
+                if (expected == null || it[route].orEmpty() == expected) {
+                    if (!encoded.startsWith("#earth1\n")) it.remove(seen)
                     it[route] = encoded
                     changed = true
                 }

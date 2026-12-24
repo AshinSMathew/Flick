@@ -2,8 +2,9 @@ package `in`.ashinsabu.flick
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import `in`.ashinsabu.flick.ui.StartingCityPicker
 import `in`.ashinsabu.flick.ui.JourneyMap
-import `in`.ashinsabu.flick.ui.Atlas
+import `in`.ashinsabu.flick.ui.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -52,12 +53,41 @@ class JourneyUiTest {
         assertTrue(index.search("zzzznnnyyzqq").isEmpty())
     }
 
-    @Test fun bothFieldsSelectAndKeepChoices() {
+    private fun choose(label: String, city: String) {
+        compose.onNodeWithTag("journey-"+label).performTextInput(city)
+        val result = hasText(city) and hasClickAction() and !hasSetTextAction()
+        compose.waitUntil(10000) { compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(result).onFirst().performClick()
+    }
+
+    @Test fun onlyStartingCityIsRequested() {
+        var saved: City? = null
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    var city by remember { mutableStateOf<City?>(null) }
+                    StartingCityPicker(index,city) { saved=it; city=it; true }
+                }
+            }
+        }
+        val label = "Select your starting city"
+        compose.onNodeWithText("Find nearby city").assertDoesNotExist()
+        compose.onNodeWithText(label).performClick()
+        choose(label,"Kumasi")
+        compose.runOnIdle { assertEquals("Kumasi",saved?.name) }
+        compose.onNodeWithTag("journey-"+label).assertTextContains("Kumasi",substring=true)
+        compose.onNodeWithText("destination",substring=true).assertDoesNotExist()
+        compose.onNodeWithText(label).performClick()
+        choose(label,"Accra")
+        compose.runOnIdle { assertEquals("Accra",saved?.name) }
+    }
+
+    @Test fun startingCitySelection() {
         compose.setContent {
             MaterialTheme {
                 var active by remember { mutableStateOf("") }
                 Column {
-                    for (label in listOf("From","To")) {
+                    for (label in listOf("Starting city")) {
                         var city by remember { mutableStateOf<City?>(null) }
                         PlaceField(label,city,index,active==label,true,{ active=label },{ active="" }) {
                             city=it
@@ -66,7 +96,7 @@ class JourneyUiTest {
                 }
             }
         }
-        for ((label,query) in listOf("From" to "Kumasi","To" to "Valdivia")) {
+        for ((label,query) in listOf("Starting city" to "Kumasi")) {
             val field = compose.onNodeWithTag("journey-"+label)
             field.performClick()
             compose.onNodeWithText("India").assertDoesNotExist()
@@ -79,29 +109,53 @@ class JourneyUiTest {
             field.assert(!hasSetTextAction()).assertTextContains(query, substring = true)
             compose.onNodeWithText("Clear").assertDoesNotExist()
         }
-        compose.onNodeWithTag("journey-From").assertTextContains("Kumasi",substring=true)
-        compose.onNodeWithTag("journey-To").assertTextContains("Valdivia",substring=true)
     }
 
-    @Test fun mapReflectsEndpointChangesAndReframes() {
-        val places = runBlocking { listOf("London, UK","Paris, France","Berlin, Germany").map {
-            index.search(it).first()
-        } }
-        val route = mutableStateOf(Route.plan(places[0], places[1], emptyList()))
-        compose.setContent {
-            MaterialTheme {
-                val trip = route.value
-                key(trip) {
-                    JourneyMap(Atlas(emptyList(), places, trip),trip.progress(trip.length/2),"Halfway")
-                }
-            }
+    @Test fun worldRoutesArePersistentAndIndependentOfBatching() = runBlocking {
+        for (name in listOf("Kollam, India","London, UK","Cape Town","Toronto","Sao Paulo, Brazil","Sydney, Australia","Suva, Fiji")) {
+            val start=index.search(name).first()
+            assertTrue(index.nearby(start.at, 5.0).any { it.at == start.at })
+            val base=Route(listOf(start))
+            val first=base.extend(0,index)
+            val route=base.extend(15000*KM,index)
+            val resumed=Route.decode(first.encode())!!.extend(15000*KM,index)
+            assertEquals(route.encode(),resumed.encode())
+            assertEquals(route.stops.size,route.stops.distinctBy { it.at }.size)
+            assertTrue(route.stops.map { it.country }.distinct().size>1)
+            assertTrue(route.stops.all { it.continent.isNotBlank() })
+            assertTrue(route.length>15000*KM)
         }
-        compose.onNodeWithContentDescription("Virtual route from London to Paris. Now Halfway").assertIsDisplayed()
-        compose.onNodeWithText("Zoom to me").performClick()
-        compose.onNodeWithText("Full route").assertIsDisplayed()
-        compose.runOnIdle { route.value = Route.plan(places[1],places[2],emptyList()) }
-        compose.onNodeWithContentDescription("Virtual route from Paris to Berlin. Now Halfway").assertIsDisplayed()
-        compose.onNodeWithText("Zoom to me").assertIsDisplayed()
+        assertTrue(index.nearby(Point(0.0,-140.0), 35.0).isEmpty())
+    }
+
+    @Test fun noPermissionStillWorksOffline() = runBlocking {
+        val context=ApplicationProvider.getApplicationContext<Application>()
+        @Suppress("DEPRECATION")
+        val permissions = context.packageManager.getPackageInfo(context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+        assertFalse(permissions.any { it.endsWith("_LOCATION") })
+        val start=index.search("Tokyo, Japan").first()
+        val trip=Route(listOf(start)).extend(Long.MAX_VALUE,index)
+        assertTrue(trip.closed)
+        assertTrue(trip.progress(Long.MAX_VALUE).laps>0)
+        assertTrue(trip.stops.size<=129)
+    }
+
+    @Test fun globeAndPrivateCard() {
+        val trip=runBlocking { Route(listOf(index.search("London, UK").first())).extend(KM,index) }
+        compose.setContent { MaterialTheme { JourneyMap(trip,KM) } }
+        compose.waitUntil(15000) {
+            compose.onAllNodes(hasContentDescription("Virtual Earth",substring=true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasContentDescription("Virtual Earth",substring=true)).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Recenter").performClick()
+        val public=Card(trip,KM,"comparison")
+        assertNull(public.privateCopy().route)
+        runBlocking {
+            val context=ApplicationProvider.getApplicationContext<Application>()
+            assertEquals(1920,public.draw(context,false).height)
+            assertEquals(1080,public.privateCopy().draw(context,true).height)
+        }
     }
 
     @Test fun renderOnlyWhileVisibleAndResumed() {

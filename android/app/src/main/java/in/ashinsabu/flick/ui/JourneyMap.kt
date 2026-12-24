@@ -1,229 +1,185 @@
 package `in`.ashinsabu.flick.ui
 
-import android.graphics.Paint
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import android.graphics.Path
-import android.graphics.RectF
+import android.animation.ValueAnimator
+import android.graphics.Bitmap
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.ashinsabu.flick.journey.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
 import kotlin.math.*
 
-private const val BLUE = 0xFF185EC8.toInt()
+internal fun renderJourney(visible: Boolean, resumed: Boolean, failed: Boolean) = visible && resumed && !failed
+private class SurfaceFrame(val image: Bitmap, val view: Camera)
 
 @Composable
-internal fun JourneyMap(atlas: Atlas, progress: Progress, current: String) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    var localView by remember { mutableStateOf(false) }
-    val moved = zoom != 1f || pan != Offset.Zero
-    val route = atlas.route
-    val frame = remember(route) { Animatable(.83f) }
-    LaunchedEffect(route) { frame.animateTo(1f,tween(380)) }
-    val travelled = remember(route, progress) {
-        route.path.take(progress.vertex+1) + progress.position
+internal fun JourneyMap(route: Route?, total: Long, previous: Long = 0L, onDisplay: (Long) -> Unit = {}) {
+    val context = LocalContext.current.applicationContext
+    var visible by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var surface by remember { mutableStateOf<SurfaceFrame?>(null) }
+    val target = remember(route,total) { frame(route,total) }
+    var camera by remember {
+        val prior = if (previous in 1 until total) frame(route,previous) else target
+        mutableStateOf(prior)
     }
-    val focus = remember(route, progress, localView) {
-        if (!localView) route.path else {
-            val here = progress.position
-            // Centre on the traveller with a local view down to street scale.
-            val radius = (progress.covered.coerceAtLeast(20_000_000L).coerceAtMost(2_000_000_000L) / 111195e6)
-            listOf(here.copy(lat = here.lat - radius), here.copy(lat = here.lat + radius))
-        }
+    var moving by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
+    var inspecting by remember { mutableStateOf<City?>(null) }
+    var showCurrent by remember { mutableStateOf(false) }
+    var travelled by rememberSaveable { mutableLongStateOf(previous.coerceIn(0L,total)) }
+    var revealed by rememberSaveable { mutableStateOf(false) }
+    var fade by remember { mutableFloatStateOf(if (revealed) 1f else 0f) }
+    val currentRoute by rememberUpdatedState(route)
+    val currentTotal by rememberUpdatedState(total)
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
     }
-    Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
-        .background(if (dark) Color(0xFF182531) else Color(0xFFE8EEE9))) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription =
-            "Virtual route from " + route.start.name + " to " + route.end.name + ". Now " + current }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var active = false
-                    var delta = Offset.Zero
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.any { it.isConsumed }) break
-                        val shift = event.calculatePan()
-                        delta += shift
-                        if (event.changes.size > 1) active = true
-                        if (!active && delta.getDistance() > viewConfiguration.touchSlop) {
-                            if (abs(delta.y) > abs(delta.x)) break
-                            active = true
-                        }
-                        if (active) {
-                            val next = (zoom * event.calculateZoom()).coerceIn(.25f,32f)
-                            val pivot = event.calculateCentroid() - Offset(size.width/2f,size.height*.46f)
-                            if (pivot.x.isFinite()) pan = pivot + (pan-pivot)*(next/zoom) + shift
-                            zoom = next
-                            event.changes.forEach { it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
+    val record by rememberUpdatedState(onDisplay)
+    val active = renderJourney(visible,resumed,failed)
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        try {
+            val world = withContext(Dispatchers.IO) { Earth.load(context) }
+            snapshotFlow { camera.centre to moving }.conflate().collect { (point, fast) ->
+                val size = if (fast) (if (world.low) 144 else 224) else (if (world.low) 320 else 640)
+                val view = Camera(point,1f)
+                if (surface?.view != view || surface?.image?.width != size) {
+                    val bitmap = withContext(Dispatchers.Default) { world.sphere(view,size) }
+                    surface = SurfaceFrame(bitmap,view)
                 }
-            }) {
-            if (size.width <= 0 || size.height <= 0) return@Canvas
-            val map = Projector(focus, size.width, size.height, zoom * frame.value, pan)
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
+        catch (_: OutOfMemoryError) { failed = true }
+    }
+    LaunchedEffect(active,surface != null,total,route,manual) {
+        if (!active || surface == null) return@LaunchedEffect
+        val start = travelled.coerceAtMost(total)
+        val initial = !revealed
+        val before = camera
+        val pan = before.centre.angle(target.centre) > .001
+        if (!manual && ValueAnimator.areAnimatorsEnabled() && (initial || start != total || before != target)) {
+            moving = pan
+            animate(0f,1f,animationSpec = tween(if (initial) 1250 else 850)) { t,_ ->
+                if (manual) return@animate
+                travelled = start+((total-start)*t.toDouble()).toLong().coerceIn(0,total-start)
+                if (initial) fade = t
+                camera = if (pan) before.toward(target,t) else target
+            }
+        }
+        if (!manual) {
+            moving = false
+            camera = target
+        }
+        travelled = total
+        fade = 1f
+        revealed = true
+        if (total != previous) record(total)
+    }
+    Box(Modifier.fillMaxWidth().height(268.dp).clip(MaterialTheme.shapes.large)
+        .background(Color(NIGHT)).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }) {
+        val here = route?.location(route.progress(total))
+        if (failed) {
+            Text(here ?: "Globe unavailable",Modifier.align(Alignment.Center),color=Color.White)
+            return@Box
+        }
+        val loaded = surface
+        if (loaded == null) {
+            if (active) CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.Center),color=Color(LIME))
+            return@Box
+        }
+        Canvas(Modifier.fillMaxSize().semantics {
+            contentDescription = "Virtual Earth" + (here?.let { ". $it" } ?: "")
+        }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed=false)
+                var dragging = false
+                do {
+                    val event = awaitPointerEvent()
+                    val pointer = event.changes.first()
+                    if (pointer.isConsumed) break
+                    val delta = pointer.position-down.position
+                    if (!dragging && (event.changes.size > 1 || delta.getDistance() > viewConfiguration.touchSlop)) {
+                        if (event.changes.size == 1 && abs(delta.y) > abs(delta.x)) break
+                        dragging = true
+                        moving = true
+                        manual = true
+                        inspecting = null
+                        showCurrent = false
+                    }
+                    val r = min(size.width,size.height)*.414f*camera.zoom
+                    if (dragging) {
+                        val pan = event.calculatePan()
+                        val lat = (camera.centre.lat+pan.y*60/r).coerceIn(-89.99,89.99)
+                        val lon = (camera.centre.lon-pan.x*60/r+540)%360-180
+                        camera = Camera(Point(lat,lon),(camera.zoom*event.calculateZoom()).coerceIn(.85f,12f))
+                        event.changes.forEach { it.consume() }
+                    } else if (pointer.changedToUpIgnoreConsumed()) {
+                        val trip = currentRoute ?: break
+                        val tap = pointer.position-Offset(size.width*.5f,size.height*.5f)
+                        val at = trip.progress(currentTotal).position
+                        fun distance(p: Point) = camera.project(p,r)?.minus(tap)?.getDistance() ?: Float.MAX_VALUE
+                        val match = markers(trip,currentTotal).filter { distance(it.at)<24.dp.toPx() }.minByOrNull { distance(it.at) }
+                        val currentHit = distance(at) < 24.dp.toPx() &&
+                            (match == null || distance(at) < distance(match.at) || inspecting == match)
+                        showCurrent = currentHit && !showCurrent
+                        inspecting = if (currentHit || inspecting == match) null else match
+                        if (match != null || currentHit) {
+                            manual = true
+                            pointer.consume()
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+                if (manual) moving = false
+            }
+        }) {
+            val reveal = .88f+.12f*fade
+            val r = size.minDimension*.414f*camera.zoom*reveal
             val canvas = drawContext.canvas.nativeCanvas
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            val path = Path()
-            fun trace(points: List<Point>) {
-                path.rewind()
-                var prev = points.first()
-                path.moveTo(map.x(prev), map.y(prev))
-                for (i in 1 until points.size) {
-                    val p = points[i]
-                    if (abs(map.x(p)-map.x(prev)) > map.halfWorld) path.moveTo(map.x(p),map.y(p))
-                    else path.lineTo(map.x(p),map.y(p))
-                    prev = p
-                }
-            }
-            fun stroke(color: Int, width: Float) {
-                paint.color = color
-                paint.strokeWidth = width*density
-                canvas.drawPath(path,paint)
-            }
-            for (line in atlas.lines) {
-                if (!map.visible(line)) continue
-                trace(line.points)
-                when (line.type) {
-                    0 -> stroke(if (dark) 0xFF617E81.toInt() else 0xFF9CBFAE.toInt(),1.4f)
-                    1 -> stroke(if (dark) 0xFF344757.toInt() else 0xFFFFFFFF.toInt(),1.5f)
-                    else -> stroke(if (dark) 0xFF496074.toInt() else 0xFFFDF9E9.toInt(),2.7f)
-                }
-            }
-            trace(route.path)
-            stroke(if (dark) 0xFF142E50.toInt() else -1,9f)
-            stroke(0xFF93CDFF.toInt(),6f)
-            if (progress.covered > 0L) {
-                trace(travelled)
-                stroke(BLUE,6f)
-            }
-            paint.style = Paint.Style.FILL
-            fun dot(point: Point, radius: Float, color: Int) {
-                paint.color = color
-                canvas.drawCircle(map.x(point),map.y(point),radius*density,paint)
-            }
-            val start = route.start
-            val next = route.end
-            dot(next.at,5f,BLUE)
-            dot(next.at,3f,-1)
-            dot(start.at,7f,-1)
-            dot(start.at,4.5f,0xFF162A43.toInt())
-            dot(progress.position,18f,0x402876F8)
-            dot(progress.position,10f,-1)
-            dot(progress.position,7.5f,BLUE)
-
-            // Choose a round metric scale near a quarter of the map width.
-            val metres = map.metresPerPixel * size.width * .23
-            val unit = 10.0.pow(floor(log10(metres)))
-            val bar = unit * when {
-                metres >= 5*unit -> 5
-                metres >= 2*unit -> 2
-                else -> 1
-            }
-            val left = 16*density
-            val bottom = size.height - 18*density
-            val right = left + (bar / map.metresPerPixel).toFloat()
-            paint.color = if (dark) -1 else 0xFF162A43.toInt()
-            paint.textSize = 11*density
-            paint.strokeWidth = 2*density
-            canvas.drawLine(left,bottom,right,bottom,paint)
-            canvas.drawLine(left,bottom-4*density,left,bottom,paint)
-            canvas.drawLine(right,bottom-4*density,right,bottom,paint)
-            val caption = when {
-                bar >= 1000 -> (bar/1000).roundToInt().toString()+" km"
-                bar < 1 -> (bar*100).roundToInt().toString()+" cm"
-                else -> bar.roundToInt().toString()+" m"
-            }
-            canvas.drawText(caption,left,bottom-9*density,paint)
-            val occupied = mutableListOf(RectF(size.width-130*density,size.height-64*density,size.width,size.height))
-            occupied.add(RectF(0f,bottom-30*density,right+40*density,size.height))
-            paint.textAlign = Paint.Align.CENTER
-            fun label(p: Point, name: String, primary: Boolean) {
-                val x = map.x(p)
-                val y = map.y(p)
-                if (name.isBlank() || x !in 0f..size.width || y !in 0f..size.height) return
-                paint.textSize = (if (primary) 12 else 11)*density
-                paint.isFakeBoldText = primary
-                val half = paint.measureText(name)/2+7*density
-                if (half*2 >= size.width) return
-                val center = x.coerceIn(half,size.width-half)
-                for (dy in if (p == progress.position) listOf(-29,29) else listOf(26,-26)) {
-                    val cy = y + dy*density
-                    val box = RectF(center-half,cy-11*density,center+half,cy+11*density)
-                    if (box.top < 0 || box.bottom > size.height || occupied.any { RectF.intersects(it,box) }) continue
-                    occupied.add(box)
-                    paint.color = if (p == progress.position) BLUE else if (dark) 0xEB101923.toInt() else 0xEBFFFFFF.toInt()
-                    canvas.drawRoundRect(box,7*density,7*density,paint)
-                    paint.color = if (dark || p == progress.position) -1 else 0xFF233A4C.toInt()
-                    canvas.drawText(name,center,cy-(paint.ascent()+paint.descent())/2,paint)
-                    if (!primary) dot(p,2f,paint.color)
-                    break
-                }
-            }
-            label(progress.position,when {
-                progress.arrived -> next.name
-                progress.covered == 0L -> start.name
-                else -> "Now"
-            },true)
-            if (start.at != progress.position) label(start.at,start.name,true)
-            if (!progress.arrived) label(next.at,next.name,true)
-            for (city in atlas.cities) {
-                if (occupied.size >= 9) break
-                if (city != next && city != start && city.at != progress.position) label(city.at,city.name,false)
-            }
+            if (fade < 1f) canvas.saveLayerAlpha(0f,0f,size.width,size.height,(fade*510).toInt().coerceIn(0,255))
+            else canvas.save()
+            canvas.translate(center.x,center.y)
+            canvas.earth(loaded.image,loaded.view,r,density,route,travelled)
+            canvas.restore()
         }
-        FilledTonalButton(onClick = {
-            localView = !moved && !localView
-            pan = Offset.Zero
-            zoom = 1f
-        }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-            Text(if (moved || localView) "Full route" else "Zoom to me")
+        val label = when {
+            showCurrent -> "Now · $here · " + journeyDistance(total)
+            inspecting != null -> inspecting?.let { city ->
+                val i = route?.stops?.indexOf(city) ?: -1
+                val distance = if (i <= 0) "Origin" else journeyDistance(requireNotNull(route).offsets[i])
+                "${city.label} · $distance"
+            }
+            else -> here
+        }
+        if (label != null) Text(label,Modifier.align(Alignment.BottomCenter).padding(8.dp)
+            .alpha(((fade-.5f)*2).coerceIn(0f,1f)).background(Color(0xdd080f11),MaterialTheme.shapes.medium)
+            .padding(10.dp,5.dp),color=Color.White,style=meterType.labelMedium)
+        if (manual) TextButton({ inspecting=null; showCurrent=false; manual=false },Modifier.align(Alignment.TopEnd),
+            colors=ButtonDefaults.textButtonColors(containerColor=Color(0xdd080f11),contentColor=Color(LIME))) {
+            Text("Recenter")
         }
     }
-}
-
-// Local projection with a wrapped longitude axis for countries spanning the date line.
-internal class Projector(points: List<Point>, val width: Float, val height: Float, zoom: Float, pan: Offset) {
-    private val origin = points.first().lon
-    private fun wrap(lon: Double) = (lon-origin+540)%360-180
-    private val west = points.minOf { wrap(it.lon) }
-    private val east = points.maxOf { wrap(it.lon) }
-    private val north = points.maxOf { it.lat }
-    private val south = points.minOf { it.lat }
-    private val lat = (north+south)/2
-    private val lon = (east+west)/2
-    private val aspect = cos(Math.toRadians(lat)).coerceAtLeast(.01)
-    private val minSpan = if (points.size == 2 && points.first() == points.last()) .04 else .0003
-    private val scale = zoom * .58 * min(width/max(minSpan,(east-west)*aspect),height/max(minSpan,north-south))
-    val metresPerPixel = 111195.08 / scale
-    private val dx = width/2+pan.x
-    private val dy = height*.46f+pan.y
-    val halfWorld = 180*aspect*scale
-    private fun x(lng: Double) = ((wrap(lng)-lon)*aspect*scale+dx).toFloat()
-    private fun y(value: Double) = ((lat-value)*scale+dy).toFloat()
-    fun x(p: Point) = x(p.lon)
-    fun y(p: Point) = y(p.lat)
-    fun visible(line: MapLine) = y(line.north) <= height && y(line.south) >= 0 &&
-        (line.east-line.west > 180 || x(line.west)>x(line.east) || x(line.west)<=width && x(line.east)>=0)
 }

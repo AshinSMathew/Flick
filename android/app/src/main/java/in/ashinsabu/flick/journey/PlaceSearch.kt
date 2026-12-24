@@ -15,7 +15,7 @@ import kotlin.math.abs
 // only the country aliases and a bounded result set are materialised in Kotlin.
 internal class PlaceIndex(private val context: Context) : AutoCloseable {
     private val handle = lazy {
-        val target = File(context.cacheDir, "journey-places-v2.db")
+        val target = File(context.cacheDir, "journey-places-v3.db")
         if (!target.exists()) {
             val temp = File.createTempFile("places-", ".tmp", context.cacheDir)
             try {
@@ -23,7 +23,7 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
                     temp.outputStream().use { source.copyTo(it, 65536) }
                 }
                 if (!temp.renameTo(target) && !target.exists()) throw IOException("Place index unavailable")
-                File(context.cacheDir, "journey-places-v1.db").delete()
+                File(context.cacheDir, "journey-places-v2.db").delete()
             } finally { temp.delete() }
         }
         SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY or
@@ -41,19 +41,35 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
     }
 
     private fun places(source: String, args: List<String>, signal: CancellationSignal?): List<City> {
-        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop
+        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop,c.continent,p.id
             FROM place p JOIN region r ON p.area=r.id JOIN country c ON c.code=r.code $source"""
         return db.rawQuery(sql,args.toTypedArray(),signal).use { rows ->
             buildList {
-                while (rows.moveToNext()) add(City(rows.getString(0),rows.getString(1),rows.getString(2),"",
-                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5)))
+                while (rows.moveToNext()) add(City(rows.getString(0),rows.getString(1),rows.getString(2),rows.getString(6),
+                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5), rows.getInt(7)<=241))
             }
         }
     }
 
-    // Called only on the route loader's IO dispatcher.
-    fun labels(country: String) = places(
-        "WHERE c.name=? ORDER BY p.id LIMIT 350",listOf(country),null)
+    // Latitude range uses the packaged B-tree. Split longitude at the date line.
+    fun nearby(at: Point, km: Double): List<City> {
+        val dy = km / 110.0
+        val dx = if (abs(at.lat)+dy >= 90) 180.0 else
+            (dy / kotlin.math.cos(Math.toRadians(abs(at.lat)+dy))).coerceAtMost(180.0)
+        fun units(n: Double) = (n * 1e5).toInt().toString()
+        val west = at.lon - dx
+        val east = at.lon + dx
+        val wrap = west < -180 || east > 180
+        val bounds = if (wrap) "(p.lon>=? OR p.lon<=?)" else "p.lon BETWEEN ? AND ?"
+        return places("WHERE p.lat BETWEEN ? AND ? AND $bounds ORDER BY p.id LIMIT 384",
+            listOf(units(at.lat-dy), units(at.lat+dy), units(if (west < -180) west+360 else west),
+                units(if (east > 180) east-360 else east)), null)
+    }
+
+    fun restore(city: City) = if (city.continent.isNotEmpty()) city else
+        nearby(city.at, 1.0).firstOrNull { it.at == city.at && it.country == city.country } ?: city
+
+    val hubs by lazy { places("WHERE p.id<=640 ORDER BY p.id", emptyList(), null) }
 
     suspend fun search(query: String): List<City> {
         val term = query.searchKey()

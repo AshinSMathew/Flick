@@ -196,11 +196,13 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
             if (refresh || batch.isNotEmpty()) {
                 // Publish only committed batches. New events during the transaction stay pending.
                 val (total, snapshot) = db.withTransaction {
-                    val old = dao.lifetime() ?: 0L
+                    val saved = dao.lifetime()
+                    // Recover only disjoint records if a legacy installation lacks its singleton.
+                    val old = saved ?: ((dao.previous() ?: 0L) + dao.all().sumOf { it.total })
                     val updated = batch.values.fold(old) { sum, row ->
                         sum + minOf(row.total, Long.MAX_VALUE - sum)
                     }
-                    if (updated != old) dao.saveLifetime(LifetimeDistance(total = updated))
+                    if (updated != saved) dao.saveLifetime(LifetimeDistance(total = updated))
                     for (row in batch.values) {
                         if (dao.insert(row) == -1L) {
                             dao.increment(row.date, row.packageId, row.total, row.pixelDistance,
@@ -247,6 +249,7 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
         } catch (failure: SQLiteException) {
             Log.e("Flick", "Unable to save scroll statistics")
             error.value = true
+            if (pending.isNotEmpty()) schedule()
         }
     }
 

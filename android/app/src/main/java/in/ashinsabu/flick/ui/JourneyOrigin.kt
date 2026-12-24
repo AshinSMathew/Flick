@@ -2,7 +2,6 @@ package `in`.ashinsabu.flick.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -31,82 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import `in`.ashinsabu.flick.FlickApp
 import `in`.ashinsabu.flick.journey.*
 import kotlinx.coroutines.*
-
-@Composable
-internal fun JourneyPlanner(origin: City?, replacing: Boolean, close: () -> Unit) {
-    val app = LocalContext.current.applicationContext as FlickApp
-    val prefs = app.preferences
-    val scope = rememberCoroutineScope()
-    var start by rememberSaveable { mutableStateOf(origin?.encode()) }
-    var end by rememberSaveable { mutableStateOf<String?>(null) }
-    var active by remember { mutableIntStateOf(-1) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    val from = remember(start) { start?.let(City::parse) }
-    val to = remember(end) { end?.let(City::parse) }
-    val same = from != null && to != null && (from.at == to.at || from.label == to.label)
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val index = app.places
-    val previewMap by produceState<Atlas?>(null, from, to) {
-        value = null
-        if (from != null && to != null && !same) value = withContext(Dispatchers.Default) {
-            val lines = setOf(from.country,to.country).flatMap { loadLines(app,it) }
-            val route = Route.plan(from,to,lines)
-            Atlas(lines,listOf(from,to),route)
-        }
-    }
-    val preview = previewMap?.route?.takeIf { it.start == from && it.end == to }
-    PlaceField("From", from, index, active == 0, !saving, { active = 0 }, { active = -1 }) {
-        start = it.encode()
-        active = -1
-    }
-    PlaceField("To", to, index, active == 1, !saving, { active = 1 }, { active = -1 }) {
-        end = it.encode()
-        active = -1
-    }
-    when {
-        same -> Body("Choose a different destination.")
-        preview != null -> Body(journeyDistance(preview.length) +
-            if (preview.byRoad) " · Estimated route" else " · Direct distance")
-        from != null && to != null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-    }
-    if (preview != null && active < 0) {
-        val atlas = previewMap
-        if (atlas != null) key(preview) {
-            Box(Modifier.fillMaxWidth().height(178.dp)) {
-                JourneyMap(atlas, preview.progress(0), preview.start.name)
-            }
-        }
-    }
-    if (error) Body("Couldn’t save your journey. Try again.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = preview != null && !saving && active < 0, onClick = {
-            if (preview == null) return@Button
-            saving = true
-            error = false
-            scope.launch {
-                app.stats.flush()
-                val baseline = app.stats.lifetime.value
-                if (baseline == null || app.stats.error.value ||
-                    !prefs.saveJourney(preview.encode(from = baseline))) {
-                    error = true
-                    saving = false
-                    return@launch
-                }
-                if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app,
-                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    request.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                close()
-            }
-        }) { Text(if (saving) "Starting…" else if (replacing) "Replace journey" else "Start journey") }
-        if (replacing) TextButton(onClick = close, enabled = !saving) { Text("Cancel") }
-    }
-}
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -155,7 +81,7 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
         } catch (_: java.io.IOException) {
             failed = true
             results = emptyList()
-        } catch (_: android.database.SQLException) {
+        } catch (_: RuntimeException) {
             failed = true
             results = emptyList()
         } finally {
@@ -177,7 +103,7 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
             OutlinedTextField(
                 value = query, onValueChange = { query = it.take(90) },
                 label = { Text(label) },
-                placeholder = { Text("Search city, place or country", style = meterType.bodySmall,
+                placeholder = { Text("Search cities", style = meterType.bodySmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = {
                     TextButton(onClick = { if (query.isEmpty()) dismiss() else query = "" }) {
@@ -191,8 +117,9 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
             OutlinedButton(onClick = focus, enabled = enabled, modifier = field.heightIn(min = 60.dp),
                 shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(14.dp,8.dp)) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-                    Text(label, style = meterType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(selected?.label ?: "Choose a place", style = meterType.bodyMedium,
+                    Text(label, style = if (selected == null) meterType.titleMedium else meterType.labelMedium,
+                        color = if (selected == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (selected != null) Text(selected.label, style = meterType.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface)
                 }
                 Text("⌄", style = meterType.titleMedium)
@@ -242,5 +169,42 @@ private fun SearchSkeleton() {
             Box(Modifier.fillMaxWidth(.65f-i*.1f).height(12.dp)
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = opacity), MaterialTheme.shapes.small))
         }
+    }
+}
+
+@Composable
+internal fun StartingCityPicker(index: PlaceIndex, city: City?, save: suspend (City) -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    PlaceField("Select your starting city", city, index, expanded, !saving,
+        { expanded = true; failed = false }, { expanded = false }) { place ->
+        if (place.at != city?.at) {
+            saving = true
+            scope.launch {
+                try { failed = !save(place) }
+                finally { saving = false }
+            }
+        }
+    }
+    if (failed) Body("Couldn’t save the city. Try again.")
+}
+
+@Composable
+internal fun JourneyOrigin(raw: String) {
+    val app = LocalContext.current.applicationContext as FlickApp
+    val city = remember(raw) { Route.origin(raw) }
+    var message by remember { mutableStateOf("") }
+    StartingCityPicker(app.places, city) {
+        app.preferences.saveJourney(it.encode(), expected = raw)
+    }
+    if (message.isNotBlank()) Body(message)
+    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            message = if (it) "City notifications enabled." else "Notifications are off in Android settings."
+        }
+        TextButton({ alerts.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow city notifications") }
     }
 }
