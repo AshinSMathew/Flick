@@ -59,6 +59,8 @@ android {
             signingConfig = releaseKey
         }
     }
+    // The release workflow distributes a single APK for all four ABIs.
+    packaging.jniLibs.useLegacyPackaging = true
     testOptions.unitTests.isIncludeAndroidResources = true
     buildFeatures {
         compose = true
@@ -76,6 +78,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")

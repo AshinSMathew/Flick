@@ -92,7 +92,7 @@ internal class LimitNotifier(private val app: FlickApp) {
         val midnight = alert.day.plusDays(1).atStartOfDay(now.zone)
         val notification = Notification.Builder(app, LIMIT_CHANNEL)
             .setTimeoutAfter(Duration.between(now, midnight).toMillis().coerceAtLeast(1))
-            .setSmallIcon(R.drawable.ic_limit_notification)
+            .setSmallIcon(R.drawable.ic_notification_flick)
             .setContentTitle("$label limit reached")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))

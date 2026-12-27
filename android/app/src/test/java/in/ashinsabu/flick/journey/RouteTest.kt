@@ -1,6 +1,5 @@
 package `in`.ashinsabu.flick.journey
 
-import `in`.ashinsabu.flick.ui.Camera
 
 import org.junit.Assert.*
 import org.junit.Test
@@ -46,29 +45,47 @@ class RouteTest {
         assertTrue(runCatching { Route(listOf(a,a)) }.isFailure)
     }
 
-    @Test fun veryLargeTotalsAndSphericalCamera() {
+    @Test fun veryLargeTotalsAndPoles() {
         val trip=Route(listOf(a,b,a))
         val now=trip.progress(Long.MAX_VALUE)
         assertEquals(Long.MAX_VALUE,now.laps*trip.length+trip.offsets[now.index]+now.along)
-        val camera=Camera(a.at,1f)
-        assertEquals(0f,camera.project(a.at,100f)!!.x,.001f)
-        assertNull(camera.project(Point(0.0,0.0),100f))
-        assertTrue(camera.project(b.at,100f)!!.x>0)
         assertTrue(Point(90.0,0.0).toward(b.at,.5).lat.isFinite())
     }
 
-    @Test fun allNewCitiesNotifyOnceIncludingSmallTowns() {
+    @Test fun discoveriesAndLimits() {
         val town=b.copy(name="Town",population=25000)
-        val city=b.copy(name="City",at=Point(0.0,-170.0))
-        val first=Route(listOf(a,town))
-        val onward=Route(listOf(a,town,city,b.copy(at=Point(0.0,-160.0))))
-        assertTrue(onward.arrivalsFrom(null,first.length).isEmpty())
-        assertTrue(onward.arrivalsFrom(first,first.length-1).isEmpty())
-        assertEquals(listOf(town),onward.arrivalsFrom(first,first.length))
-        assertTrue(onward.arrivalsFrom(onward,first.length).isEmpty())
-        assertEquals(listOf(town,city),onward.arrivalsFrom(first,onward.offsets[2]))
-        val restored=Route.decode(onward.encode())!!
-        assertTrue(restored.arrivalsFrom(restored,onward.offsets[2]).isEmpty())
+        val village=a.copy(name="Village",population=500,at=Point(.002,180.0))
+        val event=requireNotNull(approach(a.at,b.at,village,0L))
+        assertTrue(event.near)
+        assertEquals(route.length/2.0,event.distance.toDouble(),5.0)
+        assertNull(approach(a.at,b.at,village.copy(at=Point(.02,180.0)),0))
+        assertNotNull(approach(a.at,b.at,village.copy(population=900000,at=Point(.02,180.0)),0))
+        val log=Journal(route,listOf(event,Discovery(town,route.length,false)))
+        val date="2026-12-27"
+        val (posted,arrivals)=log.reserve(route.length,100,date,true,2)
+        assertEquals(listOf(village,town),arrivals.map { it.city })
+        assertFalse(posted.limits.allows(date,200,2))
+        assertTrue(posted.limits.allows(date,20_000_000,2))
+        assertFalse(posted.limits.allows(date,20_000_000,1))
+        assertTrue(posted.limits.allows("2026-12-28",20_000_000,1))
+        val raw=posted.encode()
+        val restored=requireNotNull(Journal.parse(raw,requireNotNull(Route.decode(raw))))
+        assertEquals(raw,restored.encode())
+        assertTrue(restored.reserve(route.length,99999999,date,true,2).second.isEmpty())
+        val denied=log.reserve(route.length,100,date,false,2)
+        assertTrue(denied.second.isEmpty())
+        assertTrue(denied.first.entries.all { it.status=="silent" })
+    }
+
+    @Test fun dateLineGeometryAndCamera() {
+        val lines=arcLines(a.at,b.at)
+        assertEquals(2,lines.size)
+        assertEquals(180.0,lines.first().last().lon,1e-9)
+        assertEquals(-180.0,lines.last().first().lon,1e-9)
+        assertTrue(lines.all { it.zipWithNext().all { (x,y) -> abs(x.lon-y.lon)<180 } })
+        assertEquals(EMPTY_GEO,lineData(listOf(a.at)))
+        assertTrue(followZoom(1)>followZoom(500*KM))
+        assertTrue(followZoom(Long.MAX_VALUE)>=10.0)
     }
 
     @Test fun comparisons() {

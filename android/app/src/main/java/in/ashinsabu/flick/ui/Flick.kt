@@ -18,6 +18,9 @@ import `in`.ashinsabu.flick.FlickApp
 import `in`.ashinsabu.flick.data.ThemeChoice
 import kotlinx.coroutines.flow.StateFlow
 
+internal const val LIME = 0xffc6f135.toInt()
+internal const val NIGHT = 0xff080f11.toInt()
+
 private val darkColors = darkColorScheme(
     primary = Color(0xFFC6F135), onPrimary = Color(0xFF10130C),
     primaryContainer = Color(0xFF303D17), onPrimaryContainer = Color(0xFFEFFAE0),
@@ -60,6 +63,8 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
         else -> isSystemInDarkTheme()
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val focus by app.journeyFocus.collectAsStateWithLifecycle()
+    LaunchedEffect(focus) { if (focus != null) tab = 0 }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(globalWeek) {
         if (globalWeek != null) {

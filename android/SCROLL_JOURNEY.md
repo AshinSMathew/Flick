@@ -1,73 +1,54 @@
-# Flick • Scroll Journey
+# Flick Scroll Journey
 
-## What changed
+## User experience
 
-Home shows “Select your starting city” until the user picks a city once. Search works offline. All onward stops are automatic and use the full lifetime distance. Home shows the globe, virtual position, lifetime total and one comparison. Tap the comparison to cycle through other relevant references. The globe icon next to the heading opens stop history and attribution. Settings → Journey starting point replaces Map licences. It lets people change the origin or allow city notifications.
+Home shows a one-time starting place search if no origin is saved. Flick has no location permission or usable physical fix. It never infers a city from a country or an IP address. Later changes in Settings require confirmation. Replacing the origin regenerates the route and discovery history using the unchanged lifetime distance.
 
-### Distance and migration
+The map follows a lime navigation arrow. Drag or pinch to explore, tap a recent stop for its distance, or tap Recenter to resume following. The details button beside the title opens the full local discovery history. Story and square sharing still use the Android Sharesheet with a preview. By default the card uses Flick branding and hides all geographical information. Including cities draws a north-up trace of the actual virtual journey without fetching tiles for the export.
 
-The accessibility service already records accepted measurements independently of overlay visibility. The Room transaction adds each pending batch once, in micrometres, to the daily rows and the lifetime singleton. Week rollover moves old daily records into PreviousDistance without incrementing the singleton. A missing singleton is recovered from PreviousDistance plus remaining daily rows. ClosedDay is a retry cache and would double count those records. A failed batch remains pending for retry. A hard kill during the existing 900 ms write window can still lose uncommitted events. Missing history cannot be reconstructed.
+## Map and data
 
-DataStore retains the first city from the old saved trip. It discards the manual endpoint and baseline, saves the generated stop list atomically, and checks the expected previous value to avoid stale writes. Explicit origin changes recalculate from the same Room total. A display checkpoint only controls animation. Clearing local history clears the journey and checkpoint.
+- [MapLibre Native Android](https://maplibre.org/maplibre-native/android/examples/getting-started/) 12.3.1 is the single new direct dependency. Its [Maven metadata](https://repo.maven.apache.org/maven2/org/maplibre/gl/android-sdk/12.3.1/android-sdk-12.3.1.pom) matches the Kotlin 2.0 toolchain. The current [MapLibre Compose release](https://maplibre.org/maplibre-compose/getting-started/) requires compile SDK 37.2. Flick uses SDK 36, so AndroidView hosts MapView.
+- The style follows the Flick theme using OpenFreeMap [Positron](https://tiles.openfreemap.org/styles/positron) and [Dark](https://tiles.openfreemap.org/styles/dark). The app displays links to OpenFreeMap, OpenMapTiles and OpenStreetMap contributors. MapLibre handles its normal resource cache. Uncached tiles and styles require connectivity. No bulk download, key or routing server is used.
+- The original offline place index was expanded with [GeoNames](https://www.geonames.org/export/) [cities500](https://download.geonames.org/export/dump/cities500.zip) and [administrative names](https://download.geonames.org/export/dump/admin1CodesASCII.txt) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The adapted SQLite database has 237,938 places in 246 countries and territories. It includes 10,982 populated-place sections and 601 populated localities. Place IDs 1–241 in the original import denote capitals. The search uses indexed normalized terms. Nearby queries use a latitude index and wrapped longitude bounds. Only compact result sets and 640 global hubs are materialized.
+- Settlement types use GeoNames feature codes when available and population bands otherwise. These approximate size for proximity detection. Small settlements without population records and many hamlets are absent. Street labels and offline journey stops come from different datasets. No boundary entrance is inferred from a proximity hit.
 
-### Geography and route
+## Movement and notifications
 
-- The existing offline [GeoNames](https://www.geonames.org/) extract is filtered, indexed and adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The packaged SQLite index contains 81,999 places, 246 countries and territories and 135,216 lookup entries. Place IDs 1–241 are the dataset's capital group. Keep that ordering or update the classifier when rebuilding the asset. Continents are country groupings, so transcontinental countries and overseas territories have limitations.
-- Nearby searches use a latitude and longitude index, split wrapped longitude ranges and rank results spherically. Search works offline with up to seven results, including aliases.
-- The engine starts with a 45 km target and gradually increases it to 2,200 km. It scores candidates on log-distance error, turn angle relative to the incoming leg, population, capital status and new-country coverage. It excludes visited points. Stable database ordering resolves ties. For long legs it uses a bounded pool of 640 hubs.
-- Haversine angles on a mean-radius sphere of 6,371.0088 km give cumulative micrometre offsets. Binary search finds the active leg. Cartesian spherical interpolation places the marker on its short arc. Only reached stops count toward country and continent history. The app makes no claims about intervening borders, waters or roads.
-- Each saved route includes a future stop. Passing it extends the itinerary and reserves an arrival by compare-and-set. Every newly reached stop qualifies, including smaller towns. A batch crossing several stops groups them in one notification. Setup, migration, origin changes and denied notifications stay silent. At 128 distinct stops the next leg closes the circuit. Extreme totals reuse the circuit with a lap count, preserving distance and bounding storage. Repeat laps do not send new alerts.
+The existing accessibility service and Room transaction remain the sole distance source. The application-level collector listens for committed lifetime changes without a second service, listener, GPS or background map. Opening Home is unnecessary. DataStore retains the origin, seed, confirmed route, planned legs, discoveries and alert receipts. The legacy `#earth1` prefix remains readable to preserve old trips. Old saved stops keep their order. Previously reached stops have no invented timestamps or replayed alerts.
 
-### Rendering and sharing
+Candidate selection starts with local legs, scores turn angle, target distance, category, significance and new countries, then samples a weighted shortlist of up to five. The seed and leg number keep choices stable. Visited points are excluded. Two legs are normally available ahead. At 128 distinct points a return leg closes the circuit for bounded storage. Extreme totals reuse it without duplicate discoveries.
 
-The renderer uses orthographic ray intersections with a unit sphere, a compressed grayscale texture derived from Flick's existing public-domain [Natural Earth](https://www.naturalearthdata.com/) outlines, directional lighting and atmospheric shading. The same transform projects and clips densified great-circle trails. Small distances retain an accurate marker and distance label. The globe supports horizontal drag, pinch, marker inspection and recentering. Single-finger vertical swipes remain available to Home.
+Road routing would require a separate routing graph or disclosing endpoints to another provider. Flick uses a 6,371.0088 km mean-radius sphere, cumulative micrometre offsets and spherical interpolation. Data beyond a waypoint continues into the next segment. The map splits the trail at the date line and clamps only the displayed latitude to the Web Mercator limit.
 
-Compose starts rendering while visible and resumed. The background renderer conflates camera updates, lowers resolution during movement and on low-RAM devices, and reuses the last frame when stationary. The initial reveal lasts 1,250 ms and later transitions 850 ms with animator settings respected. Failure leaves Home and the distance text available.
+New legs are scanned in sections of up to 60 km. Projection onto each finite great-circle segment finds the closest approach. Thresholds are 450 m for small localities and neighbourhoods, 1 km for towns and municipalities and 3 km for cities and capitals. Nearby discoveries are spaced at least 500 m within each leg. Actual stops and nearby encounters are distinguished. Each record includes a coordinate-derived identifier, place details, cumulative distance, event kind, detection time where known and notification state.
 
-The preview renders either 1080 × 1920 or 1080 × 1080. Hidden mode removes the route object before drawing, including camera focus and markers. Showing cities includes a city-level virtual journey. The native Sharesheet receives a temporary read grant to that PNG only. Images are in the app cache, with files older than a day pruned on the next export. Nothing is published automatically.
+Scroll Journey reuses the existing channel ID to keep system preferences. The default maximum is two notifications a day, adjustable from one to three with a four-hour cooldown. Grouped batches prioritize reached stops and then population. Denied or suppressed events stay silent. A compare-and-set reserves each batch before posting. A crash after reservation may suppress a notification. Posted means handed to Android, with no guarantee the user saw it. Notification taps select Home and focus the corresponding local record.
 
-### Comparisons
+## Resources and privacy
 
-Reference records in `journey/Equivalent.kt` distinguish height, elevation, length, circumference, spherical city distance and average orbital distance. Ranking favours simple multiples and penalizes very small fractions. Examples of source material include [World Athletics](https://worldathletics.org/disciplines/middle-long-distance/marathon), [World Aquatics](https://www.worldaquatics.com/sites/default/files/fina_swimming_pool_certificate_for_og_wc_february_2020_1.pdf), [SETE](https://www.toureiffel.paris/fr/le-monument/chiffres-cle), [Emaar](https://www.burjkhalifa.ae/en/assets/FACT-SHEET.pdf), [National Park Service](https://home.nps.gov/stli/learn/statue-of-liberty-facts.htm), [Nepal Department of Tourism](https://www.tourismdepartment.gov.np/files/statistics/46.pdf), [UNESCO](https://whc.unesco.org/en/list/403/) and [NASA](https://science.nasa.gov/moon/facts/).
+Map initialization is gated by viewport visibility and lifecycle. Offscreen maps pause and stop. Native resources are destroyed on release. Low-RAM rendering is capped at 30 FPS and other devices at 60. Separate [GeoJSON sources](https://maplibre.org/maplibre-native/android/examples/geojson-guide/) hold completed legs, the changing leg, recent markers, origin and moving marker. Only newly recorded distance is interpolated. No timer advances virtual distance.
 
-## Privacy and release review
+The SDK's location and Wi-Fi permissions are removed at manifest merge. Notification permission is reused. No journey information was added to Supabase. The [OpenFreeMap privacy policy](https://openfreemap.org/privacy/) describes IP addresses, headers and tile URLs. Tile coordinates can reveal the area viewed, including the vicinity of a manually selected home city. Before publishing, update the privacy notice to explain the provider and review [Google Play Data safety](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) for map-area and network metadata, as well as user-initiated card sharing. No policy, store declaration or release was published.
 
-Scroll Journey requests no location permission and never reads the device location. The city picker searches the bundled index offline. No new package or Supabase change was added. Existing notification permission and channel are reused. City names, route markers and geographic focus are hidden by default on shared cards. Users can include them before sharing through Android. The website and Play Console were not changed.
+## Files
 
-## File inventory under android/app/src
+- Android app configuration and assets include `app/build.gradle.kts`, `AndroidManifest.xml`, `places.pack` and the new white phone and double-chevron vector `ic_notification_flick.xml`. The old generic notification vector was deleted.
+- Updated `LimitNotifier.kt`, `GlobalBoard.kt`, `FriendCircle.kt` and `JourneyNotifier.kt`. These are the four notification builders. There is no existing permanent tracking notification or foreground service to update.
+- Changed `FlickApp.kt`, `MainActivity.kt`, `data/Preferences.kt`, `journey/Route.kt` and `journey/PlaceSearch.kt`. Added `journey/Discoveries.kt` and `journey/Trail.kt`.
+- Updated `ui/Flick.kt`, `ui/SetupAndSettings.kt`, `ui/JourneyOrigin.kt`, `ui/ScrollJourney.kt`, `ui/JourneyMap.kt` and `ui/JourneyShare.kt`. Added `ui/LiveMap.kt`. The former 3D renderer, texture and projection tests were removed. No separate globe package was installed.
+- Updated `RouteTest.kt` and `JourneyUiTest.kt`.
 
-- Added `main/java/in/ashinsabu/flick/journey/Equivalent.kt`, `ui/Earth.kt`, `ui/JourneyShare.kt`, `main/assets/journey/earth.webp` and `main/res/xml/journey_paths.xml`.
-- Updated `main/AndroidManifest.xml`, `main/assets/journey/places.pack`, `JourneyNotifier.kt`, `data/Preferences.kt`, `data/ScrollStats.kt`, `journey/PlaceSearch.kt`, `journey/Route.kt`, `ui/JourneyMap.kt`, `ui/JourneyOrigin.kt`, `ui/ScrollJourney.kt` and `ui/SetupAndSettings.kt`.
-- Removed `journey/CountryMap.kt` and `main/assets/journey/regions.bin` with the obsolete road planner.
-- Updated `test/.../journey/RouteTest.kt`, `testDebug/.../JourneyUiTest.kt` and `testDebug/.../WeeklyNotificationTest.kt`.
+## Physical-device checks still required
 
-## Validation
+No device was attached. Verify daylight and dark map styles, marker readability, notification icon at status-bar size, action handling on cold and warm starts, pinching and vertical scrolling, slow connections and cache misses. Confirm background tracking with the widget hidden, midnight and weekly rollover, reboot, reduced motion, denied notifications, sharing to a test target, memory pressure, frame timing and battery use on representative devices.
 
-Java 21, Gradle offline, `:app:assembleDebug :app:testDebugUnitTest`. All 82 tests passed, including the existing statistics, tracking detector, circle, leaderboard and dashboard suites. Journey tests cover worldwide search and routing from six inhabited continents and Fiji, absence of location permissions, starting city selection and changes, legacy decoding, persistence, exact carry, date line, polar geometry, long circuits, arrival filtering, camera visibility, horizontal drag, recenter, card dimensions and privacy. The packaged SQLite database passed integrity checking. Query-plan inspection confirmed use of the latitude index.
+## Build size
 
-The original local debug APK was 17,738,153 bytes. The new debug APK was 17,303,359 bytes, a reduction of 434,794 bytes. These are local debug artifacts, not Play download sizes. The geographical assets alone decreased by 158,663 bytes.
+The debug APK on disk before the upgrade was 16,868,926 bytes. The new universal debug APK is 43,273,344 bytes, including 19,291,016 bytes of compressed MapLibre binaries across four ABIs and 10,718,201 bytes for the packaged worldwide database. Native library compression preserves the single-APK GitHub release workflow and saves download size at the cost of extracting the device's libraries during installation. Play delivery and installed sizes have not been measured.
 
-The APK uses the separate `in.ashinsabu.flick.debug` application ID. It cannot read a production installation's data. The packaged manifest was inspected with aapt and contains no location permissions.
+## Verification
 
-An independent check of the ranking formula against the packaged data gave these first three stops. They are illustrative test results, computed from the asset.
+Java 21 and Gradle offline completed `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug`. All 84 tests passed with no skips. Lint returned zero errors and 30 warnings, comprising 21 Kotlin extension suggestions, eight preferences for Timber logging from a transitive dependency and one API-level accessibility attribute warning. No unused resources were reported.
 
-| Test origin | First | Second | Third |
-| --- | --- | --- | --- |
-| Kollam | Thiruvananthapuram | Thoothukudi | Colombo |
-| London | Luton | Nottingham | Douglas |
-| Cape Town | Somerset West | Bredasdorp | Knysna |
-| Toronto | Whitby | Belleville | Montréal |
-| São Paulo | Mogi das Cruzes | Ubatuba | Rio de Janeiro |
-| Sydney | Central Coast | Muswellbrook | Inverell |
-| Suva | Navua | Nadi | Port-Vila |
-
-### Physical-device checklist still open
-
-No Android device was attached. Before release, run these checks on supported Android versions, including a low-memory device.
-
-1. Upgrade a build with a saved manual trip and known daily and historical rows. Verify the origin and full total, then reboot, change the origin, cross midnight and cross a week boundary. Confirm no duplicate increments or historical notifications.
-2. Try city selection in airplane mode, including duplicate names. Confirm no location prompt appears. Check that users can cancel search, edit their starting city in Settings and reopen the app without losing distance.
-3. With tracking active, hide the widget and measure two selected apps. Verify lifetime increases exactly once per accepted distance. Check that pausing stops recording, widget visibility is independent, and weekly and community views still agree.
-4. Cross a small town and then a large city on a test installation. Check the private notification, reopening the app, notification denial and channel disablement.
-5. Check vertical Home scroll, drag, pinch, marker taps, recenter, interrupted animations and disabled animations. Profile frame times, memory pressure, screen-off and background rendering. Confirm fallback with an unavailable texture.
-6. Inspect both card formats with long international names and with privacy enabled and disabled. Send only to an authorized test target and confirm the receiving app opens the previewed image.
+Tests cover spherical distance, interpolation, date-line geometry, extreme totals, seeded variation, route continuity across batches and restart, offline place search, migrated history, proximity thresholds, multiple arrivals, denied or disabled alerts, persistent deduplication, cooldown, daily caps, icon loading and share-card dimensions. Existing statistics, tracking and community suites passed. The SQLite integrity check passed. Both OpenFreeMap style endpoints returned valid styles. The APK manifest has no location or Wi-Fi permissions. Live native map rendering and system notification behavior still need hardware checks.

@@ -178,7 +178,7 @@ internal fun StartingCityPicker(index: PlaceIndex, city: City?, save: suspend (C
     var expanded by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    PlaceField("Select your starting city", city, index, expanded, !saving,
+    PlaceField("Select your starting place", city, index, expanded, !saving,
         { expanded = true; failed = false }, { expanded = false }) { place ->
         if (place.at != city?.at) {
             saving = true
@@ -192,19 +192,48 @@ internal fun StartingCityPicker(index: PlaceIndex, city: City?, save: suspend (C
 }
 
 @Composable
-internal fun JourneyOrigin(raw: String) {
+internal fun JourneyOrigin(config: `in`.ashinsabu.flick.data.Settings) {
     val app = LocalContext.current.applicationContext as FlickApp
+    val raw = config.journeyRoute
     val city = remember(raw) { Route.origin(raw) }
+    val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<City?>(null) }
     StartingCityPicker(app.places, city) {
-        app.preferences.saveJourney(it.encode(), expected = raw)
+        if (city == null) app.preferences.saveJourney(it.encode(), expected=raw)
+        else { pending = it; true }
+    }
+    pending?.let { place ->
+        AlertDialog(onDismissRequest = { pending = null },
+            title = { Text("Start in ${place.name}?") },
+            text = { Body("This replaces your route and discoveries. Your lifetime distance stays the same.") },
+            confirmButton = { TextButton({
+                pending = null
+                scope.launch {
+                    if (!app.preferences.saveJourney(place.encode(),expected=raw))
+                        message = "Couldn’t change the starting place. Try again."
+                }
+            }) { Text("Change start") } },
+            dismissButton = { TextButton({ pending=null }) { Text("Cancel") } })
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        message = if (it) "" else "Notifications are off in Android settings."
+    }
+    val needsPermission = android.os.Build.VERSION.SDK_INT >= 33 &&
+        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    Toggle("Scroll Journey notifications",config.journeyAlerts) {
+        app.preferences.journeyAlerts(it)
+        if (it && needsPermission) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (config.journeyAlerts) {
+        Body("Maximum per day")
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            for (n in 1..3) FilterChip(config.journeyLimit == n,
+                { app.preferences.journeyLimit(n) }, { Text(n.toString()) })
+        }
+        if (needsPermission) TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+            Text("Allow notifications")
+        }
     }
     if (message.isNotBlank()) Body(message)
-    if (android.os.Build.VERSION.SDK_INT >= 33 &&
-        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-        val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            message = if (it) "City notifications enabled." else "Notifications are off in Android settings."
-        }
-        TextButton({ alerts.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow city notifications") }
-    }
 }

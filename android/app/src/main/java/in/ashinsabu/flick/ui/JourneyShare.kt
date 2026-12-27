@@ -5,6 +5,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import kotlin.math.*
 import android.graphics.Typeface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -24,6 +28,50 @@ import `in`.ashinsabu.flick.journey.*
 import kotlinx.coroutines.*
 import java.io.File
 
+// Print a local, north-up trace. Unwrap longitudes before fitting the route to the card.
+private fun Canvas.trace(route: Route, total: Long, halfHeight: Float, paint: Paint) {
+    val now = route.progress(total)
+    val vertices = if (now.laps == 0L) route.stops.take(now.index+1).map { it.at } + now.position
+        else route.stops.map { it.at } + route.stops.take(now.index+1).map { it.at } + now.position
+    val points = vertices.zipWithNext(::arcLines).flatten().flatten()
+    if (points.isEmpty()) return
+    var lon = points.first().lon
+    val projected = points.map {
+        lon += (it.lon-lon+180).mod(360.0)-180
+        lon to -Math.toDegrees(asinh(tan(Math.toRadians(it.lat.coerceIn(-85.051,85.051)))))
+    }
+    val minX = projected.minOf { it.first }
+    val minY = projected.minOf { it.second }
+    val w = projected.maxOf { it.first }-minX
+    val h = projected.maxOf { it.second }-minY
+    val scale = min(752.0/max(w,.000001),halfHeight*1.55/max(h,.000001))
+    val path = Path()
+    var x = 0f
+    var y = 0f
+    paint.color = -1
+    projected.forEachIndexed { i,point ->
+        x = ((point.first-minX-w/2)*scale).toFloat()
+        y = ((point.second-minY-h/2)*scale).toFloat()
+        if (i==0) {
+            path.moveTo(x,y)
+            drawCircle(x,y,17f,paint)
+        } else path.lineTo(x,y)
+    }
+    paint.style = Paint.Style.STROKE
+    paint.strokeJoin = Paint.Join.ROUND
+    paint.strokeCap = Paint.Cap.ROUND
+    paint.strokeWidth = 28f
+    paint.color = 0x30c6f135
+    drawPath(path,paint)
+    paint.strokeWidth = 9f
+    paint.color = LIME
+    drawPath(path,paint)
+    paint.style = Paint.Style.FILL
+    drawCircle(x,y,23f,paint)
+    paint.color = NIGHT
+    drawCircle(x,y,11f,paint)
+}
+
 internal data class Card(val route: Route?, val total: Long, val comparison: String) {
     fun privateCopy() = copy(route=null)
     suspend fun draw(context: Context, square: Boolean): Bitmap {
@@ -31,10 +79,23 @@ internal data class Card(val route: Route?, val total: Long, val comparison: Str
         val image = createBitmap(1080,h)
         val canvas = Canvas(image)
         canvas.drawColor(NIGHT)
-        val view = frame(route,total).copy(zoom=1f)
-        val globe = Earth.load(context).sphere(view,if (square) 500 else 860)
         canvas.withTranslation(540f,if (square) 355f else 670f) {
-            earth(globe,view,if (square) 222f else 392f,2.6f,route,total)
+            val radius = if (square) 210f else 394f
+            val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+            ink.shader = RadialGradient(0f,0f,radius*1.6f,0xff2c4127.toInt(),NIGHT,Shader.TileMode.CLAMP)
+            drawRect(-540f,-radius,540f,radius,ink)
+            ink.shader = null
+            ink.color = 0x334e735b
+            for (i in -10..10) for (j in -9..9) {
+                if (abs(j*42f)<radius) drawCircle(i*47f,j*42f,2.5f,ink)
+            }
+            if (route == null || total == 0L) {
+                val size = (radius*.75f).toInt()
+                context.getDrawable(`in`.ashinsabu.flick.R.mipmap.ic_launcher)?.apply {
+                    setBounds(-size,-size,size,size)
+                    draw(this@withTranslation)
+                }
+            } else trace(route,total,radius,ink)
         }
         val brand = context.resources.getFont(`in`.ashinsabu.flick.R.font.spacegrotesk)
         val body = context.resources.getFont(`in`.ashinsabu.flick.R.font.sora)

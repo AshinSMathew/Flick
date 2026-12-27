@@ -238,7 +238,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
                     "$winner won with ${formatDistance(result.getLong("total"))}!"
                 }
                 val notification = Notification.Builder(app, channel)
-                    .setSmallIcon(R.drawable.ic_limit_notification)
+                    .setSmallIcon(R.drawable.ic_notification_flick)
                     .setContentTitle("${summary()?.name} · Weekly winner")
                     .setContentText(message)
                     .setAutoCancel(true)

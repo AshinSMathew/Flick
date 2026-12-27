@@ -15,7 +15,7 @@ import kotlin.math.abs
 // only the country aliases and a bounded result set are materialised in Kotlin.
 internal class PlaceIndex(private val context: Context) : AutoCloseable {
     private val handle = lazy {
-        val target = File(context.cacheDir, "journey-places-v3.db")
+        val target = File(context.cacheDir, "journey-places-v4.db")
         if (!target.exists()) {
             val temp = File.createTempFile("places-", ".tmp", context.cacheDir)
             try {
@@ -23,7 +23,7 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
                     temp.outputStream().use { source.copyTo(it, 65536) }
                 }
                 if (!temp.renameTo(target) && !target.exists()) throw IOException("Place index unavailable")
-                File(context.cacheDir, "journey-places-v2.db").delete()
+                File(context.cacheDir, "journey-places-v3.db").delete()
             } finally { temp.delete() }
         }
         SQLiteDatabase.openDatabase(target.path, null, SQLiteDatabase.OPEN_READONLY or
@@ -41,12 +41,12 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
     }
 
     private fun places(source: String, args: List<String>, signal: CancellationSignal?): List<City> {
-        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop,c.continent,p.id
+        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop,c.continent,p.id,p.kind
             FROM place p JOIN region r ON p.area=r.id JOIN country c ON c.code=r.code $source"""
         return db.rawQuery(sql,args.toTypedArray(),signal).use { rows ->
             buildList {
                 while (rows.moveToNext()) add(City(rows.getString(0),rows.getString(1),rows.getString(2),rows.getString(6),
-                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5), rows.getInt(7)<=241))
+                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5), rows.getInt(7)<=241,rows.getString(8).orEmpty()))
             }
         }
     }

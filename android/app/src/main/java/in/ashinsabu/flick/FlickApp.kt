@@ -37,6 +37,7 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val journeyFocus = MutableStateFlow<String?>(null)
     internal val places by lazy { PlaceIndex(this) }
     internal val global by lazy { GlobalBoard(this) }
     internal val circle by lazy { FriendCircle(this) }

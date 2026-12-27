@@ -251,7 +251,7 @@ internal fun postGlobalResult(app: Context, prefs: android.content.SharedPrefere
             .putExtra(RESULT_WEEK, rawWeek).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val message = "You finished #$rank worldwide on the Global Leaderboard this week."
-        val notification = Notification.Builder(app, ALERT).setSmallIcon(R.drawable.ic_limit_notification)
+        val notification = Notification.Builder(app, ALERT).setSmallIcon(R.drawable.ic_notification_flick)
             .setContentTitle("Your thumb has a report card. 👀").setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message)).setOnlyAlertOnce(true)
             .setAutoCancel(true).setContentIntent(open).build()

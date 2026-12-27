@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
         globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
     }
 
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
+        if (savedInstanceState == null) (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
         enableEdgeToEdge()
         manager.addAccessibilityStateChangeListener(listener)
         contentResolver.registerContentObserver(

@@ -3,7 +3,6 @@ package `in`.ashinsabu.flick
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import `in`.ashinsabu.flick.ui.StartingCityPicker
-import `in`.ashinsabu.flick.ui.JourneyMap
 import `in`.ashinsabu.flick.ui.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -70,7 +69,7 @@ class JourneyUiTest {
                 }
             }
         }
-        val label = "Select your starting city"
+        val label = "Select your starting place"
         compose.onNodeWithText("Find nearby city").assertDoesNotExist()
         compose.onNodeWithText(label).performClick()
         choose(label,"Kumasi")
@@ -141,14 +140,24 @@ class JourneyUiTest {
         assertTrue(trip.stops.size<=129)
     }
 
-    @Test fun globeAndPrivateCard() {
+    @Test fun seededNearbyStopsAndSilentMigration() = runBlocking {
+        val start=index.search("Kollam, India").first()
+        val results=(1L..12L).map { Route(listOf(start),it).extend(0,index) }
+        assertTrue(results.map { it.stops[1] }.distinct().size>1)
+        assertTrue(results.first().offsets[1]<15*KM)
+        val trip=results.first()
+        val old=trip.encode().substringBefore("\n#seed")
+        val migrated=Journal(Route.decode(old)!!,emptyList()).advance(trip.length,index,true)
+        assertEquals(start,migrated.route.origin)
+        assertTrue(migrated.due>trip.length)
+        assertTrue(migrated.entries.any { it.status=="historical" })
+        assertTrue(migrated.reserve(trip.length,1,"today",true,3).second.isEmpty())
+    }
+
+    @Test fun notificationIconAndPrivateCard() {
         val trip=runBlocking { Route(listOf(index.search("London, UK").first())).extend(KM,index) }
-        compose.setContent { MaterialTheme { JourneyMap(trip,KM) } }
-        compose.waitUntil(15000) {
-            compose.onAllNodes(hasContentDescription("Virtual Earth",substring=true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasContentDescription("Virtual Earth",substring=true)).performTouchInput { swipeLeft() }
-        compose.onNodeWithText("Recenter").performClick()
+        val drawable=ApplicationProvider.getApplicationContext<Application>().getDrawable(R.drawable.ic_notification_flick)
+        assertNotNull(drawable)
         val public=Card(trip,KM,"comparison")
         assertNull(public.privateCopy().route)
         runBlocking {

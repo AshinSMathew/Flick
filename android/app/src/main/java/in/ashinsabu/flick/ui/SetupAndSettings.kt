@@ -147,7 +147,7 @@ internal fun SettingsScreen(
     ExpandablePanel("Profile", Mark.Friends) { ProfileEditor(config, prefs) }
     PrivacyControls()
     ExpandablePanel("Journey starting point", Mark.World) {
-        JourneyOrigin(config.journeyRoute)
+        JourneyOrigin(config)
     }
     if (showDisclosure) TrackingDisclosure({
         showDisclosure = false
