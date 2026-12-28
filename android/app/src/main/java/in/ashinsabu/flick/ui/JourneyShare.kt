@@ -31,9 +31,7 @@ import java.io.File
 // Print a local, north-up trace. Unwrap longitudes before fitting the route to the card.
 private fun Canvas.trace(route: Route, total: Long, halfHeight: Float, paint: Paint) {
     val now = route.progress(total)
-    val vertices = if (now.laps == 0L) route.stops.take(now.index+1).map { it.at } + now.position
-        else route.stops.map { it.at } + route.stops.take(now.index+1).map { it.at } + now.position
-    val points = vertices.zipWithNext(::arcLines).flatten().flatten()
+    val points = route.points.take(now.index+1) + now.position
     if (points.isEmpty()) return
     var lon = points.first().lon
     val projected = points.map {
@@ -117,7 +115,7 @@ internal data class Card(val route: Route?, val total: Long, val comparison: Str
         }
         line(comparison,if (square) 912 else 1570,small)
         line("Flick    /    Every scroll counts.",if (square) 1010 else 1750,36,LIME,true)
-        if (route != null) line("City data adapted from GeoNames.org · CC BY 4.0",if (square) 1046 else 1790,20,0xffabb6af.toInt())
+        if (route != null) line("GeoNames.org · CC BY 4.0    © OpenStreetMap contributors · Overture Maps Foundation · ODbL",if (square) 1046 else 1790,20,0xffabb6af.toInt())
         return image
     }
 }

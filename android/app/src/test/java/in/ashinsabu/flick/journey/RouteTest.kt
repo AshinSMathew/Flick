@@ -9,7 +9,7 @@ import kotlin.math.abs
 class RouteTest {
     private val a = City("West", "A", "", "Asia", Point(0.0,179.0), 300000)
     private val b = City("East", "A", "", "Oceania", Point(0.0,-179.0), 500000)
-    private val route = Route(listOf(a,b))
+    private val route = Route(a,42,listOf(RoadLeg(b,listOf(a.at,b.at),mapOf(0 to "East"))))
 
     @Test fun distanceAndDateLine() {
         assertEquals(222.39, a.at.distance(b.at).toDouble()/KM, .01)
@@ -22,15 +22,15 @@ class RouteTest {
 
     @Test fun passesExactBoundariesAndRetainsRemainder() {
         val c=b.copy(name="C",at=Point(0.0,-177.0),country="B")
-        val trip=Route(listOf(a,b,c))
+        val trip=Route(a,42,route.legs + RoadLeg(c,listOf(b.at,c.at),mapOf(0 to "Next")))
         val d=route.length
         assertEquals(0,trip.progress(d-1).index)
         assertEquals(b.at,trip.progress(d).position)
         assertEquals(1,trip.progress(d).index)
         assertEquals(150L,trip.progress(d+150).along)
         assertEquals(-178.0,trip.progress(d+d/2).position.lon,1e-5)
-        assertTrue(trip.location(trip.progress(d-1)).startsWith("Approaching"))
-        assertTrue(trip.location(trip.progress(d)).startsWith("In East"))
+        assertEquals("East",trip.road(trip.progress(d-1)))
+        assertEquals("Next",trip.road(trip.progress(d)))
         assertFalse(trip.message(trip.progress(1),1).contains("passport"))
         assertEquals(listOf(a,b,c),Route.decode(trip.encode())!!.stops)
         assertEquals(kotlin.math.PI/2,a.at.bearing(b.at),1e-8)
@@ -42,13 +42,12 @@ class RouteTest {
         assertEquals(a,Route.origin(old))
         assertNull(Route.decode("#earth1\n"+a.encode()+"\nbad"))
         assertNull(Route.origin("broken"))
-        assertTrue(runCatching { Route(listOf(a,a)) }.isFailure)
+        assertTrue(runCatching { RoadLeg(a,listOf(a.at),emptyMap()) }.isFailure)
     }
 
     @Test fun veryLargeTotalsAndPoles() {
-        val trip=Route(listOf(a,b,a))
-        val now=trip.progress(Long.MAX_VALUE)
-        assertEquals(Long.MAX_VALUE,now.laps*trip.length+trip.offsets[now.index]+now.along)
+        assertEquals(b.at,route.progress(Long.MAX_VALUE).position)
+        assertEquals(route.length,route.offsets.last())
         assertTrue(Point(90.0,0.0).toward(b.at,.5).lat.isFinite())
     }
 

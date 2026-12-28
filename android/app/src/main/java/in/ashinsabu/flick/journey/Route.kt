@@ -68,126 +68,125 @@ internal fun Point.bearing(to: Point): Double {
     return atan2(sin(d)*cos(q), cos(p)*sin(q)-sin(p)*cos(q)*cos(d))
 }
 
-internal data class Moment(val position: Point, val index: Int, val laps: Long, val along: Long)
+// Integrate the WGS84 local metric over each small road edge. OSRM measures
+// ellipsoidal lengths. A mean-radius sphere introduces systematic drift.
+internal fun Point.roadDistance(to: Point, depth: Int = 0): Long {
+    val lat = Math.toRadians((this.lat + to.lat)*.5)
+    val dy = Math.toRadians(to.lat-this.lat)
+    val dx = Math.toRadians((to.lon-lon+180).mod(360.0)-180)*cos(lat)
+    if (depth < 16 && (hypot(dx,dy) > .00016 || (abs(to.lon-lon) in 1.0..359.0 && abs(lat) > 1.5))) {
+        val mid = toward(to,.5)
+        if (mid != this && mid != to) return roadDistance(mid,depth+1) + mid.roadDistance(to,depth+1)
+    }
+    val e2 = 0.0066943799901413165
+    val q = 1.0-e2*sin(lat).pow(2)
+    val primeVertical = 6378137.0/sqrt(q)
+    return (hypot(dx,dy*(1-e2)/q)*primeVertical*1e6).roundToLong()
+}
 
-internal class Route(val stops: List<City>, val seed: Long = stops.first().at.hashCode().toLong()) {
-    val origin = stops.first()
-    val offsets = stops.zipWithNext { a,b -> a.at.distance(b.at).also { require(it > 0) } }
-        .runningFold(0L, Long::plus)
-    val length = offsets.last()
-    val closed = stops.size > 2 && stops.last().at == origin.at
+internal data class Moment(val position: Point, val index: Int, val along: Long)
 
-    fun progress(total: Long): Moment {
-        val laps = if (closed) total / length else 0
-        val d = if (closed) total % length else total.coerceAtMost(length)
-        val i = offsets.binarySearch(d).let { if (it >= 0) it else -it-2 }
-        val along = d-offsets[i]
-        val here = if (along == 0L) stops[i].at else stops[i].at.toward(stops[i+1].at,
-            along.toDouble()/(offsets[i+1]-offsets[i]))
-        return Moment(here, i, laps, along)
+internal class Route(val origin: City, val seed: Long, val legs: List<RoadLeg> = emptyList()) {
+    val stops = listOf(origin) + legs.map { it.target }
+    val points = buildList {
+        for (leg in legs) {
+            if (isNotEmpty()) require(last() == leg.points.first())
+            addAll(if (isEmpty()) leg.points else leg.points.subList(1,leg.points.size))
+        }
+    }
+    val offsets = LongArray(points.size).apply {
+        for (i in 1 until size) {
+            val d = points[i-1].roadDistance(points[i])
+            require(d > 0L)
+            this[i] = Math.addExact(this[i-1],d)
+        }
+    }
+    val length = offsets.lastOrNull() ?: 0L
+    val end get() = points.lastOrNull() ?: origin.at
+    private val ends = legs.runningFold(0) { i, leg -> i + leg.points.lastIndex }
+    private val names = java.util.TreeMap<Int,String>().apply {
+        legs.forEachIndexed { i, leg -> leg.names.forEach { (j,name) -> put(ends[i]+j,name) } }
     }
 
-    fun visited(now: Moment) = stops.take(if (now.laps > 0) stops.lastIndex else now.index+1)
+    fun progress(total: Long): Moment {
+        require(points.isNotEmpty())
+        val d = total.coerceIn(0,length)
+        val i = offsets.binarySearch(d).let { if (it >= 0) it else -it-2 }
+        val along = d-offsets[i]
+        val here = if (along == 0L) points[i] else points[i].toward(points[i+1],
+            along.toDouble()/(offsets[i+1]-offsets[i]))
+        return Moment(here, i, along)
+    }
+
+    fun road(now: Moment) = names.floorEntry(now.index)?.value?.takeIf { it.isNotBlank() }
+
+    // A short distance window smooths noisy OSM vertices and wraps naturally at north.
+    fun heading(d: Long, metres: Long = 8): Double {
+        val a = progress(d - metres*250_000).position
+        val b = progress(d + metres*750_000).position
+        return Math.toDegrees(a.bearing(b)).mod(360.0)
+    }
 
     fun location(now: Moment): String {
-        val last = stops[now.index]
-        val next = stops.getOrNull(now.index+1)
-        val left = next?.let { offsets[now.index+1]-offsets[now.index]-now.along } ?: Long.MAX_VALUE
-        return when {
-            now.along == 0L -> "In ${last.name}, ${last.country}"
-            now.along <= minOf(last.radius, left) -> "Near ${last.name}, ${last.country}"
-            next != null && left <= next.radius -> "Approaching ${next.name}, ${next.country}"
-            next != null -> "Between ${last.name} and ${next.name}"
-            else -> "Near ${last.name}"
-        }
+        val gap = origin.at.distance(now.position)
+        return if (gap <= origin.radius) "Near " + origin.label
+            else "${`in`.ashinsabu.flick.formatDistance(gap)} from ${origin.name} as the crow flies"
     }
 
     fun message(now: Moment, total: Long) = when {
         total == 0L -> "Your virtual journey begins in ${origin.name}."
         total >= 40075.017 * KM -> "Around Earth’s equator and then some."
-        now.index > 0 && now.along < KM -> "Your thumb has virtually reached ${stops[now.index].name}."
-        visited(now).any { it.country != origin.country } -> "Your thumb might need a passport."
-        now.index > 1 -> "No flights. No fuel. Just scrolling."
-        now.index == 1 -> "Your thumb made it past ${stops[1].name}."
+        now.index >= ends[1] -> "No flights. No fuel. Just scrolling."
         total >= KM -> "All that distance without leaving your seat."
         else -> "One thumb. Quite a journey."
     }
 
-    fun encode() = stops.joinToString("\n", prefix = "#earth1\n", postfix = "\n#seed $seed") { it.encode() }
+    fun encode() = buildString {
+        append("#roads1\n").append(origin.encode()).append("\n#seed ").append(seed)
+        for (leg in legs) append("\n").append(leg.encoded)
+    }
 
     companion object {
         fun origin(raw: String) = runCatching {
-            City.parse(raw.removePrefix("#earth1\n").substringBefore('\n'))
+            val rows = raw.lineSequence().iterator()
+            val first = rows.next()
+            City.parse(if (first == "#earth1" || first == "#roads1") rows.next() else first)
         }.getOrNull()
 
         fun decode(raw: String) = runCatching {
-            require(raw.startsWith("#earth1\n"))
-            val cities = raw.lineSequence().drop(1).takeWhile { !it.startsWith("#") }.map(City::parse).toList()
-            val seed = raw.substringAfter("\n#seed ","").substringBefore('\n').toLongOrNull()
-            if (seed == null) Route(cities) else Route(cities,seed)
+            require(raw.startsWith("#roads1\n"))
+            val rows = raw.lineSequence().drop(1).iterator()
+            val start = City.parse(rows.next())
+            val seed = rows.next().removePrefix("#seed ").toLong()
+            Route(start,seed,rows.asSequence().takeWhile { !it.startsWith("#") }.map(RoadLeg::decode).toList())
         }.getOrNull()
     }
 }
 
-// Keep the current leg and one additional leg ahead of the marker.
-internal fun Route.extend(total: Long, index: PlaceIndex): Route {
-    if (closed || (stops.size >= 3 && total < offsets[stops.lastIndex-1])) return this
-    val path = stops.toMutableList()
-    var distance = length
-    var ahead = distance > total
-    while (true) {
-        val last = path.last()
-        // Close a long expedition on a real great-circle leg. Reuse the circuit for
-        // extreme totals, retaining the lap count without unbounded storage.
-        val next = if (path.size >= 128) origin else choose(path, index, seed)
-        distance += last.at.distance(next.at)
-        path.add(next)
-        if (next == origin || ahead) break
-        ahead = distance > total
+// Choose towns as routing requests only. Their centres never become polyline vertices.
+internal fun Route.candidates(index: PlaceIndex): List<City> {
+    val target = when (legs.size) {
+        0 -> 16.0
+        in 1..3 -> 32.0
+        in 4..9 -> 70.0
+        else -> 145.0
     }
-    return Route(path,seed)
+    val direction = if (legs.isEmpty()) null else progress((length - 5*KM).coerceAtLeast(0)).position.bearing(end)
+    val visited = stops.mapTo(hashSetOf()) { it.id }
+    val random = java.util.Random(seed xor (stops.size * -7046029254386353131L))
+    val pool = linkedSetOf<City>()
+    for (radius in listOf(target*1.8, target*4, 650.0)) {
+        pool.addAll(index.nearby(end,radius))
+        if (pool.size >= 16) break
+    }
+    return pool.filter { it.id !in visited && end.distance(it.at) > target*.25*KM }
+        .sortedByWithSeed { city ->
+            val turn = direction?.let { 1-cos(end.bearing(city.at)-it) } ?: 0.0
+            val scale = abs(ln(end.distance(city.at)/(target*KM)))
+            val significance = ln(1+city.population.coerceAtLeast(0)/50000.0)
+            2*scale + 2.4*turn - (if (legs.size < 4) .08 else .22)*significance + random.nextDouble()
+        }
 }
 
-private fun choose(path: List<City>, index: PlaceIndex, seed: Long): City {
-    val last = path.last()
-    val target = when (path.size) {
-        in 1..4 -> 1.8 + .6 * path.size
-        in 5..9 -> 7.0
-        in 10..16 -> 23.0
-        in 17..23 -> 80.0
-        in 24..30 -> 240.0
-        in 31..40 -> 620.0
-        in 41..50 -> 1100.0
-        else -> 2200.0
-    }
-    val heading = path.getOrNull(path.lastIndex-1)?.let { last.at.bearing(it.at)+PI }
-    val visited = path.mapTo(hashSetOf()) { it.at }
-    val countries = path.mapTo(hashSetOf()) { it.country }
-    val random = java.util.Random((seed * -7046029254386353131L) xor path.size.toLong())
-    fun rank(candidates: List<City>) = candidates.asSequence()
-        .filter { it.at !in visited && it.label != last.label }
-        .map { it to last.at.distance(it.at).toDouble()/KM }
-        .filter { (_,km) -> km >= target*.2 }
-        .map { (city,km) ->
-            val turn = if (heading == null) 0.0 else 1-cos(last.at.bearing(city.at)-heading)
-            val importance = ln(1.0+city.population.coerceAtLeast(0)/100000.0)
-            val discovery = if (city.country !in countries && path.size >= 10) .48 else 0.0
-            val local = if (target < 10 && city.category in listOf("Neighbourhood","Village","Locality")) .25 else 0.0
-            val weight = if (target < 25) .04 else .22
-            city to (1.6*abs(ln(km/target)) + 1.65*turn - weight*importance -
-                (if (city.capital) weight else 0.0) - discovery - local)
-        }.sortedBy { it.second }.take(5).toList().let { ranked ->
-            val best = ranked.firstOrNull()?.second ?: return@let null
-            val pool = ranked.takeWhile { it.second <= best+1.25 }
-            val weights = pool.map { exp((best-it.second)*1.3) }
-            var ticket = random.nextDouble()*weights.sum()
-            val pick = weights.indices.firstOrNull { ticket -= weights[it]; ticket <= 0 } ?: 0
-            pool[pick].first
-        }
-    if (target < 1000) {
-        for (km in listOf(max(12.0,target*3), max(80.0,target*6), 650.0).distinct()) {
-            rank(index.nearby(last.at,km))?.let { return it }
-        }
-    }
-    return requireNotNull(rank(index.hubs))
-}
+private fun List<City>.sortedByWithSeed(score: (City)->Double) =
+    map { it to score(it) }.sortedBy { it.second }.map { it.first }

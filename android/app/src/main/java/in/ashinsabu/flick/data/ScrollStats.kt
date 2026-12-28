@@ -59,6 +59,12 @@ interface ScrollStatsDao {
     @Query("DELETE FROM ClosedDay WHERE date < :cutoff")
     suspend fun trimArchive(cutoff: String)
 
+    @Query("SELECT * FROM ClosedDay")
+    suspend fun legacyDays(): List<ClosedDay>
+
+    @Query("SELECT SUM(total) FROM DailyScrollStats WHERE date = :date")
+    suspend fun dayTotal(date: String): Long?
+
     @Query("SELECT * FROM DailyScrollStats")
     suspend fun all(): List<DailyScrollStats>
 
@@ -78,8 +84,8 @@ interface ScrollStatsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun savePrevious(value: PreviousDistance)
 
-    @Query("DELETE FROM DailyScrollStats WHERE date < :start OR date >= :end")
-    suspend fun prune(start: String, end: String)
+    @Query("DELETE FROM DailyScrollStats WHERE date < :start")
+    suspend fun prune(start: String)
 
 }
 
@@ -125,9 +131,9 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
     private val mutex = Mutex()
     private val committed = mutableMapOf<Pair<String, String>, DailyScrollStats>()
     private val pending = mutableMapOf<Pair<String, String>, DailyScrollStats>()
-    private var loadedWeek: LocalDate? = null
+    private var loadedDay: LocalDate? = null
     val lifetime = MutableStateFlow<Long?>(null)
-    val previousDistance = MutableStateFlow(0L)
+    internal val dayBaselines = MutableStateFlow<Map<LocalDate, Long>>(emptyMap())
     private var scheduled: Job? = null
     val rows = MutableStateFlow<List<DailyScrollStats>>(emptyList())
     val todayRows = MutableStateFlow<List<DailyScrollStats>>(emptyList())
@@ -169,9 +175,9 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { db.clearAllTables() }
         pending.clear()
         committed.clear()
-        loadedWeek = null
+        loadedDay = null
         lifetime.value = 0L
-        previousDistance.value = 0
+        dayBaselines.value = emptyMap()
         rows.value = emptyList()
         todayRows.value = emptyList()
     }
@@ -182,17 +188,16 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
         check(!error.value)
         return db.withTransaction {
             (dao.archived(day.toString()) ?: 0L) +
-                dao.all().filter { it.date == day.toString() }.sumOf { it.total }
+                (dao.dayTotal(day.toString()) ?: 0L)
         }
     }
 
     internal suspend fun flush() = mutex.withLock {
         try {
-            val start = LocalDate.now().weekStart()
-            val from = start.toString()
-            val until = start.plusWeeks(1).toString()
+            val today = LocalDate.now()
+            val from = today.weekStart().minusWeeks(2).toString()
             val batch = pending.toMap()
-            val refresh = loadedWeek != start || batch.values.any { it.date < from || it.date >= until }
+            val refresh = loadedDay != today || batch.values.any { it.date < from }
             if (refresh || batch.isNotEmpty()) {
                 // Publish only committed batches. New events during the transaction stay pending.
                 val (total, snapshot) = db.withTransaction {
@@ -211,28 +216,25 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
                     }
                     // Roll expired rows into a single counter atomically, including late writes.
                     updated to if (refresh) {
-                        val (week, expired) = dao.all().partition { it.date >= from && it.date < until }
-                        val previous = (dao.previous() ?: 0L) + expired.sumOf { it.total }
-                        val cutoff = LocalDate.now().minusDays(10).toString()
-                        dao.trimArchive(cutoff)
-                        for ((date, rows) in expired.groupBy { it.date }) {
-                            if (date >= cutoff && date < from) {
-                                dao.archive(ClosedDay(date, (dao.archived(date) ?: 0L) + rows.sumOf { it.total }))
-                            }
-                        }
+                        // Preserve future-dated rows across time-zone changes. UI filters them.
+                        val (retained, expired) = dao.all().partition { it.date >= from }
                         if (expired.isNotEmpty()) {
-                            dao.savePrevious(PreviousDistance(total = previous))
-                            dao.prune(from, until)
+                            dao.savePrevious(PreviousDistance(total = (dao.previous() ?: 0L) + expired.sumOf { it.total }))
+                            dao.prune(from)
                         }
-                        week to previous
+                        // Old ClosedDay totals already belong to PreviousDistance.
+                        // Mark observed days only. Never fill gaps between launches.
+                        dao.trimArchive(from)
+                        if (dao.archived(today.toString()) == null) dao.archive(ClosedDay(today.toString(), 0L))
+                        retained to dao.legacyDays().associate { LocalDate.parse(it.date) to it.total }
                     } else null
                 }
                 lifetime.value = total
                 if (snapshot != null) {
                     committed.clear()
                     snapshot.first.associateByTo(committed) { it.date to it.packageId }
-                    previousDistance.value = snapshot.second
-                    loadedWeek = start
+                    dayBaselines.value = snapshot.second
+                    loadedDay = today
                 }
                 for ((key, row) in batch) {
                     if (!refresh) committed[key] = committed[key]?.add(row) ?: row

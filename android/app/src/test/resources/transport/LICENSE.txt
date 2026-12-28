@@ -1,0 +1,6 @@
+Transportation extracts from Overture Maps Foundation 2026-12-16.0
+© OpenStreetMap contributors, Overture Maps Foundation. ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://docs.overturemaps.org/attribution/
+https://opendatacommons.org/licenses/odbl/1-0/
+Test-only ranges of the transportation.pmtiles archive with root padding restored.

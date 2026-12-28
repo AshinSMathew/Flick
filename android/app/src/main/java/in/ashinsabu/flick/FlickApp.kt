@@ -37,6 +37,9 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val roadJournal = MutableStateFlow<`in`.ashinsabu.flick.journey.Journal?>(null)
+    internal val roadRetry = MutableStateFlow(0L)
+    internal val routingBusy = MutableStateFlow(false)
     internal val journeyFocus = MutableStateFlow<String?>(null)
     internal val places by lazy { PlaceIndex(this) }
     internal val global by lazy { GlobalBoard(this) }

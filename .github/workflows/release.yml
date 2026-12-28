@@ -15,6 +15,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
+      ORG_GRADLE_PROJECT_FLICK_OSRM_URL: ${{ vars.FLICK_OSRM_URL }}
       ORG_GRADLE_PROJECT_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
       ORG_GRADLE_PROJECT_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
     timeout-minutes: 35

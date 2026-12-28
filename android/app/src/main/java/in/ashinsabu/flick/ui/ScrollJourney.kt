@@ -38,10 +38,12 @@ internal fun journeyDistance(value: Long) = when (value) {
 internal fun ScrollJourney(encoded: String) {
     val app = LocalContext.current.applicationContext as FlickApp
     val lifetime by app.stats.lifetime.collectAsStateWithLifecycle()
-    val route = remember(encoded) { Route.decode(encoded)?.takeIf { it.stops.size > 1 } }
     val origin = remember(encoded) { Route.origin(encoded) }
     val alerts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val log = remember(route) { route?.let { Journal.parse(encoded,it) } }
+    val journal by app.roadJournal.collectAsStateWithLifecycle()
+    val log = journal?.takeIf { it.route.origin == origin }
+    val route = log?.route
+    val busy by app.routingBusy.collectAsStateWithLifecycle()
     val discoveries = log?.entries.orEmpty()
     val request by app.journeyFocus.collectAsStateWithLifecycle()
     val bring = remember { BringIntoViewRequester() }
@@ -81,33 +83,42 @@ internal fun ScrollJourney(encoded: String) {
         }
         if (route != null) key(origin?.at) {
             Box(Modifier.bringIntoViewRequester(bring)) {
-                JourneyMap(route,total,app.preferences.state.value?.journeySeen ?: 0L,discoveries,focus) {
+                JourneyMap(route,minOf(total,route.length),app.preferences.state.value?.journeySeen ?: 0L,discoveries,focus) {
                     app.preferences.displayedJourney(encoded,it)
                 }
             }
-            MapCredits()
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(journeyDistance(total),style=meterType.headlineLarge,color=MaterialTheme.colorScheme.primary)
                 Body("Lifetime distance")
             }
-            if (route != null) TextButton({ share=true }) { Text("Share journey") }
+            if (origin != null) TextButton({ share=true }) { Text("Share journey") }
         }
-        if (route == null) {
-            if (origin != null) Body("Starting in ${origin.name}")
-            return@Panel
-        }
-        val now = route.progress(total)
-        val nearby = remember(log,total) {
-            discoveries.filter { it.near && kotlin.math.abs(it.distance-total) <= it.city.radius }
-                .minByOrNull { it.city.at.angle(now.position) }?.city
-                ?.takeIf { it.at.distance(now.position) <= it.radius }
-        }
+        if (origin == null) return@Panel
+        val allocated = minOf(total, route?.length ?: 0L)
         Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            Text(nearby?.let { "Near " + it.label } ?: route.location(now),style=meterType.titleMedium)
-            Body("Started in ${route.origin.name}, ${route.origin.country}")
-            Body(route.message(now,total))
+            Body("Started at " + origin.label)
+            if (route != null && route.points.isNotEmpty() && allocated == total) {
+                val now = route.progress(allocated)
+                val nearby = remember(log,allocated) {
+                    discoveries.asSequence().filter { kotlin.math.abs(it.distance-allocated) <= 3*KM }
+                        .map { it.city }.filter { it.at.distance(now.position) <= it.radius }
+                        .minByOrNull { it.at.angle(now.position) }
+                }
+                val current = nearby ?: origin.takeIf { it.at.distance(now.position) <= it.radius }
+                val location = current?.let { "Currently near " + it.label } ?: route.location(now)
+                Text(location,style=meterType.titleMedium)
+                route.road(now)?.let { Body("Travelling along $it") }
+            }
+            if (route == null || route.points.isEmpty() || allocated < total) {
+                if (busy || route == null) Body("Finding your route…")
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Journey temporarily unavailable",Modifier.weight(1f),style=meterType.bodySmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ app.roadRetry.value++ }) { Text("Retry") }
+                }
+            }
         }
         var selected by rememberSaveable { mutableStateOf("") }
         val choices = remember(total) { equivalents(total) }
@@ -116,28 +127,34 @@ internal fun ScrollJourney(encoded: String) {
         if (total > 0) Text(equivalent,Modifier.clickable(enabled=choices.size>1,onClickLabel="Another comparison") {
             selected = choices[(choices.indexOf(choice)+1)%choices.size].id
         },style=meterType.bodyMedium,color=MaterialTheme.colorScheme.primary)
-        if (share) JourneyShare(route,total,equivalent) { share=false }
+        if (share) JourneyShare(route?.takeIf { it.points.isNotEmpty() && total <= it.length },total,equivalent) { share=false }
     }
     if (info) AlertDialog(onDismissRequest={ info=false },title={ Text("About Scroll Journey") },
         confirmButton={ TextButton({ info=false }) { Text("Done") } },
         text={
             LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                item { Body("Virtual distances follow great circles. Change your starting city in Settings.") }
-                if (route != null) {
-                    val now = route.progress(lifetime ?: 0L)
-
-                    val visited = route.visited(now)
-                    item {
-                        Text("Stops · "+visited.map { it.country }.distinct().size+" countries or territories")
-                        Body(visited.map { it.continent }.filter(String::isNotBlank).distinct().joinToString(" · "))
-                    }
+                item { Body("Virtual travel follows connected roads. Change the starting place in Settings.") }
+                if (log != null) {
                     itemsIndexed(discoveries.filter { it.distance <= (lifetime ?: 0L) }.asReversed()) { _,event ->
                         Text(event.description)
                         val date = if (event.time == 0L) "" else
                             " · " + Instant.ofEpochMilli(event.time).atZone(ZoneId.systemDefault()).toLocalDate()
                         Body(event.city.country+" · "+journeyDistance(event.distance)+date)
                     }
-                    item { Body("Map tiles are requested from OpenFreeMap. The provider receives your IP address and the areas viewed. Your route is drawn on this device.") }
+                    if (log.legacy.isNotEmpty()) {
+                        item { Section("Earlier journey") }
+                        item { Body("These discoveries used the earlier straight-line route.") }
+                        itemsIndexed(log.legacy.asReversed()) { _,event ->
+                            Body(event.description + " · " + journeyDistance(event.distance))
+                        }
+                    }
+                    item {
+                        val routing = if (`in`.ashinsabu.flick.BuildConfig.FLICK_OSRM_URL.isEmpty())
+                            "Road data requests reveal the route area to Overture’s cloud host."
+                        else "Road routing sends virtual endpoints to the routing server."
+                        Body("Map requests reveal your IP address and viewed areas. $routing Scroll totals and app history stay out of these requests.")
+                        Body("Road geometry © OpenStreetMap contributors, Overture Maps Foundation · ODbL 1.0")
+                    }
                 }
                 item {
                     Body("Offline names and coordinates adapted and indexed from GeoNames.")
@@ -154,12 +171,12 @@ internal fun ScrollJourney(encoded: String) {
 }
 
 @Composable
-private fun MapCredits() {
+internal fun MapCredits() {
     androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://openfreemap.org/")) { append("OpenFreeMap") }
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://openmaptiles.org/")) { append("© OpenMapTiles") }
         append(" · ")
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://openmaptiles.org/")) { append("OpenMapTiles") }
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.openstreetmap.org/copyright")) { append("© OpenStreetMap") }
         append(" · ")
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.openstreetmap.org/copyright")) { append("© OpenStreetMap contributors") }
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://docs.overturemaps.org/attribution/")) { append("Overture") }
     }, style = meterType.labelSmall.copy(color=MaterialTheme.colorScheme.onSurfaceVariant))
 }

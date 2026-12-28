@@ -44,24 +44,36 @@ internal fun approach(a: Point, b: Point, city: City, offset: Long): Discovery? 
     val nearest = a.toward(b,along/length)
     val gap = nearest.distance(city.at)
     if (gap > city.radius) return null
-    return Discovery(city, offset + a.distance(nearest), gap > 0L)
+    return Discovery(city, offset + a.roadDistance(nearest), gap > 0L)
 }
 
-internal fun Route.discoverLeg(i: Int, index: PlaceIndex): List<Discovery> {
-    val a = stops[i].at
-    val b = stops[i+1].at
-    val length = offsets[i+1]-offsets[i]
-    val pieces = ceil(length/(60.0*KM)).toInt().coerceAtLeast(1)
-    val candidates = mutableMapOf<String,Discovery>()
-    for (j in 0 until pieces) {
-        val midpoint = a.toward(b,(j+.5)/pieces)
-        for (city in index.nearby(midpoint,length/(2.0*KM*pieces)+3.1)) {
-            if (city.at == a || city.at == b || city.id in candidates) continue
-            val event = approach(a,b,city,offsets[i]) ?: continue
-            candidates[city.id] = event
+// Inspect short road sections once at download time. Include endpoints because
+// the closest point often falls exactly on a bend or junction.
+internal fun Route.discover(first: Int, index: PlaceIndex): List<Discovery> {
+    val best = mutableMapOf<String,Pair<Long,Discovery>>()
+    var start = first
+    while (start < points.lastIndex) {
+        var end = start+1
+        while (end < points.lastIndex && offsets[end+1]-offsets[start] < 8*KM) end++
+        val half = (offsets[end]-offsets[start])/2
+        val mid = progress(offsets[start]+half).position
+        for (city in index.nearby(mid,half.toDouble()/KM+3.1)) {
+            if (city.at == origin.at || mid.distance(city.at) > half+city.radius) continue
+            for (i in start until end) {
+                val a = points[i]
+                val b = points[i+1]
+                val da = a.distance(city.at)
+                val db = b.distance(city.at)
+                if (min(da,db) > city.radius + offsets[i+1]-offsets[i]) continue
+                val d = approach(a,b,city,offsets[i])?.distance ?: if (da < db) offsets[i] else offsets[i+1]
+                val gap = progress(d).position.distance(city.at)
+                if (gap <= city.radius && gap < (best[city.id]?.first ?: Long.MAX_VALUE))
+                    best[city.id] = gap to Discovery(city,d,gap != 0L)
+            }
         }
+        start = end
     }
-    return candidates.values.sortedBy { it.distance }
+    return best.values.map { it.second }.sortedBy { it.distance }
 }
 
 internal data class Limits(val day: String = "", val count: Int = 0, val last: Long = 0) {
@@ -70,38 +82,22 @@ internal data class Limits(val day: String = "", val count: Int = 0, val last: L
         today(date) < maximum && (last == 0L || now-last >= 4*60*60*1000L)
 }
 
-internal data class Journal(val route: Route, val entries: List<Discovery>, val limits: Limits = Limits()) {
+internal data class Journal(val route: Route, val entries: List<Discovery>, val limits: Limits = Limits(),
+                            val legacy: List<Discovery> = emptyList()) {
     val due = entries.firstOrNull { it.status == "pending" }?.distance ?: Long.MAX_VALUE
     fun encode() = route.encode() + "\n#log ${limits.day}|${limits.count}|${limits.last}\n" +
-        entries.joinToString("\n") { it.encode() }
+        entries.joinToString("\n") { it.encode() } + "\n#legacy\n" + legacy.joinToString("\n") { it.encode() }
 
-    // Only inspect new geometry at leg boundaries. Future proximity events are
-    // indexed by cumulative distance. No spatial query is needed on a scroll.
-    fun advance(total: Long, index: PlaceIndex, migration: Boolean): Journal {
-        val path = route.extend(total,index)
-        if (path === route && !migration) return this
-        val records = entries.toMutableList()
-        val known = records.mapTo(hashSetOf()) { it.city.id }
-        val stops = path.stops.mapTo(hashSetOf()) { it.id }
-        val first = if (migration) 0 else route.stops.lastIndex
-        for (i in first until path.stops.lastIndex) {
-            val end = path.offsets[i+1]
-            if (!migration || end > total) {
-                val nearby = path.discoverLeg(i,index)
-                var prior = Long.MIN_VALUE/2
-                for (event in nearby) {
-                    if (event.city.id in stops || event.distance-prior < KM/2 ||
-                        (migration && event.distance <= total) || !known.add(event.city.id)) continue
-                    records.add(event)
-                    prior = event.distance
-                }
+    fun append(leg: RoadLeg, index: PlaceIndex, silentThrough: Long): Journal {
+        val path = Route(route.origin,route.seed,route.legs+leg)
+        val known = entries.mapTo(hashSetOf()) { it.city.id }
+        val prior = legacy.mapTo(hashSetOf()) { it.city.id }
+        val fresh = path.discover(route.points.lastIndex.coerceAtLeast(0),index)
+            .filter { it.distance > 0 && known.add(it.city.id) }
+            .map {
+                if (it.distance <= silentThrough || it.city.id in prior) it.copy(status="historical") else it
             }
-            val place = path.stops[i+1]
-            if (place.at != path.origin.at && known.add(place.id)) {
-                records.add(Discovery(place,end,false,status=if (migration && end<=total) "historical" else "pending"))
-            }
-        }
-        return Journal(path,records.sortedBy { it.distance },limits)
+        return copy(route=path,entries=entries+fresh)
     }
 
     fun reserve(total: Long, now: Long, date: String, allowed: Boolean, maximum: Int): Pair<Journal,List<Discovery>> {
@@ -113,15 +109,28 @@ internal data class Journal(val route: Route, val entries: List<Discovery>, val 
                 it.copy(time=now,status=if (notify) "reserved" else "silent") else it
         }
         val cap = if (notify) Limits(date,limits.today(date)+1,now) else limits
-        return Journal(route,updated,cap) to if (notify) arrived else emptyList()
+        return copy(entries=updated,limits=cap) to if (notify) arrived else emptyList()
     }
 
     companion object {
         fun parse(raw: String, route: Route): Journal? = runCatching {
-            val rows = raw.substringAfter("\n#log ","").lineSequence()
+            val log = raw.substringAfter("\n#log ","")
+            val rows = log.substringBefore("\n#legacy\n").lineSequence()
             val f = rows.first().split('|')
             val limits = Limits(f[0],f[1].toInt(),f[2].toLong())
-            Journal(route,rows.drop(1).filter { it.isNotBlank() }.map(Discovery::parse).toList(),limits)
+            val old = log.substringAfter("\n#legacy\n","").lineSequence()
+            Journal(route,rows.drop(1).filter { it.isNotBlank() }.map(Discovery::parse).toList(),limits,
+                old.filter { it.isNotBlank() }.map(Discovery::parse).toList())
         }.getOrNull()
+
+        fun restore(raw: String, city: City): Journal {
+            if (raw.startsWith("#roads1\n")) return requireNotNull(parse(raw,requireNotNull(Route.decode(raw))))
+            val seed = raw.substringAfter("\n#seed ","").substringBefore('\n').toLongOrNull()
+                ?: kotlin.random.Random.nextLong()
+            val route = Route(city,seed)
+            val old = parse(raw,route)
+            return Journal(route,emptyList(),old?.limits ?: Limits(),
+                old?.entries.orEmpty().filter { it.status != "pending" })
+        }
     }
 }

@@ -114,15 +114,12 @@ class JourneyUiTest {
         for (name in listOf("Kollam, India","London, UK","Cape Town","Toronto","Sao Paulo, Brazil","Sydney, Australia","Suva, Fiji")) {
             val start=index.search(name).first()
             assertTrue(index.nearby(start.at, 5.0).any { it.at == start.at })
-            val base=Route(listOf(start))
-            val first=base.extend(0,index)
-            val route=base.extend(15000*KM,index)
-            val resumed=Route.decode(first.encode())!!.extend(15000*KM,index)
-            assertEquals(route.encode(),resumed.encode())
-            assertEquals(route.stops.size,route.stops.distinctBy { it.at }.size)
-            assertTrue(route.stops.map { it.country }.distinct().size>1)
-            assertTrue(route.stops.all { it.continent.isNotBlank() })
-            assertTrue(route.length>15000*KM)
+            val base=Route(start,42)
+            val first=base.candidates(index)
+            assertTrue(first.isNotEmpty())
+            assertEquals(first,Route.decode(base.encode())!!.candidates(index))
+            assertFalse(start in first)
+            assertTrue(first.all { it.continent.isNotBlank() })
         }
         assertTrue(index.nearby(Point(0.0,-140.0), 35.0).isEmpty())
     }
@@ -134,28 +131,81 @@ class JourneyUiTest {
             android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
         assertFalse(permissions.any { it.endsWith("_LOCATION") })
         val start=index.search("Tokyo, Japan").first()
-        val trip=Route(listOf(start)).extend(Long.MAX_VALUE,index)
-        assertTrue(trip.closed)
-        assertTrue(trip.progress(Long.MAX_VALUE).laps>0)
-        assertTrue(trip.stops.size<=129)
+        assertTrue(Route(start,1).points.isEmpty())
+        assertNull(decodeRoad(org.json.JSONObject("""{"code":"NoRoute"}"""), Route(start,1),start))
+    }
+
+    private val berlin = City("Berlin","Germany","","Europe",Point(52.517037,13.388860),3000000)
+    private val target = berlin.copy(at=Point(52.529407,13.397634))
+    private fun response(name: String = "road") = org.json.JSONObject(requireNotNull(javaClass.getResourceAsStream("/berlin-$name.json"))
+        .bufferedReader().use { it.readText() })
+
+    // Recorded OSRM Berlin example, © OpenStreetMap contributors, ODbL.
+    @Test fun fullRoadGeometryAndOfflineRestore() {
+        val start = Route(berlin,77)
+        val leg = requireNotNull(decodeRoad(response(),start,target))
+        val log = Journal(start,emptyList()).append(leg,index,Long.MAX_VALUE)
+        val trip = log.route
+        assertTrue(trip.points.size > 120)
+        assertNotEquals(berlin.at,trip.points.first())
+        assertEquals(1888.0, trip.length/1e6,0.5)
+        assertTrue(trip.length > berlin.at.distance(target.at))
+        assertEquals("Friedrichstraße",trip.road(trip.progress(0)))
+        assertEquals("Torstraße",trip.road(trip.progress(trip.length)))
+        assertTrue(trip.heading(0) > 300)
+        assertTrue(trip.heading(trip.length) in 30.0..150.0)
+        val cached = Journal.restore(log.encode(),berlin)
+        assertEquals(trip.points,cached.route.points)
+        assertEquals(trip.progress(KM),cached.route.progress(KM))
+        assertEquals(trip.points.last(),cached.route.progress(9*KM).position)
+        assertTrue(cached.entries.all { it.status == "historical" })
+        assertNull(decodeRoad(response(),trip,target))
+        assertTrue(runCatching { Route(berlin,77,listOf(leg,leg)) }.isFailure)
+        val ferry = response()
+        ferry.getJSONArray("routes").getJSONObject(0).getJSONArray("legs").getJSONObject(0)
+            .getJSONArray("steps").getJSONObject(0).put("mode","ferry")
+        assertNull(decodeRoad(ferry,start,target))
+    }
+
+    @Test fun roundedSnapOnNextRoadAndCarryOver() {
+        val base = Route(berlin,77)
+        val first = requireNotNull(decodeRoad(response(),base,target))
+        val trip = Route(berlin,77,listOf(first))
+        val next = berlin.copy(at=Point(52.5260,13.4169))
+        val extension = requireNotNull(decodeRoad(response("extension"),trip,next))
+        assertEquals(trip.end,extension.points.first())
+        val continued = Journal(trip,emptyList()).append(extension,index,0).route
+        assertEquals(trip.end,continued.progress(trip.length).position)
+        assertEquals(3336.5,continued.length/1e6,0.5)
+        val second = Route(target,77,listOf(extension))
+        assertEquals(second.progress(KM),continued.progress(trip.length+KM).let {
+            it.copy(index=it.index-trip.points.lastIndex)
+        })
+        val separated = response("extension")
+        separated.getJSONArray("routes").getJSONObject(0).getJSONArray("legs").getJSONObject(0)
+            .getJSONArray("steps").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+            .getJSONArray(0).put(1,52.529420)
+        assertNull(decodeRoad(separated,trip,next))
     }
 
     @Test fun seededNearbyStopsAndSilentMigration() = runBlocking {
         val start=index.search("Kollam, India").first()
-        val results=(1L..12L).map { Route(listOf(start),it).extend(0,index) }
-        assertTrue(results.map { it.stops[1] }.distinct().size>1)
-        assertTrue(results.first().offsets[1]<15*KM)
-        val trip=results.first()
-        val old=trip.encode().substringBefore("\n#seed")
-        val migrated=Journal(Route.decode(old)!!,emptyList()).advance(trip.length,index,true)
+        val results=(1L..12L).map { Route(start,it).candidates(index).first() }
+        assertTrue(results.distinct().size>1)
+        val event = Discovery(results.first(),KM,true,10,"posted")
+        val old="#earth1\n"+start.encode()+"\n"+results.first().encode()+"\n#seed 11\n#log today|1|10\n"+event.encode()
+        val migrated=Journal.restore(old,start)
         assertEquals(start,migrated.route.origin)
-        assertTrue(migrated.due>trip.length)
-        assertTrue(migrated.entries.any { it.status=="historical" })
-        assertTrue(migrated.reserve(trip.length,1,"today",true,3).second.isEmpty())
+        assertEquals(11L,migrated.route.seed)
+        assertEquals(listOf(event),migrated.legacy)
+        assertEquals(1,migrated.limits.count)
+        assertTrue(migrated.route.points.isEmpty())
+        assertEquals(migrated.encode(),Journal.restore(migrated.encode(),start).encode())
+        assertTrue(migrated.reserve(10*KM,1,"today",true,3).second.isEmpty())
     }
 
     @Test fun notificationIconAndPrivateCard() {
-        val trip=runBlocking { Route(listOf(index.search("London, UK").first())).extend(KM,index) }
+        val trip=Route(berlin,77,listOf(requireNotNull(decodeRoad(response(),Route(berlin,77),target))))
         val drawable=ApplicationProvider.getApplicationContext<Application>().getDrawable(R.drawable.ic_notification_flick)
         assertNotNull(drawable)
         val public=Card(trip,KM,"comparison")

@@ -7,6 +7,10 @@ import android.view.ViewConfiguration
 import kotlin.math.abs
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,7 +68,7 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
     Box(Modifier.fillMaxWidth().height(290.dp).clip(MaterialTheme.shapes.large)
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
-        .semantics { contentDescription = "Virtual journey map. " + route.location(route.progress(total)) }) {
+        .semantics { contentDescription = "Virtual journey map. " + (if (route.points.isEmpty()) route.origin.label else route.location(route.progress(total))) }) {
         key(dark,retry) {
             var live by remember { mutableStateOf<LiveMap?>(null) }
             var loaded by remember { mutableStateOf(false) }
@@ -77,7 +81,7 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
                 AndroidView(factory = { context ->
                     val container = GestureHost(context)
                     try {
-                        val renderer = LiveMap(context,dark,route.progress(displayed).position,displayed,
+                        val renderer = LiveMap(context,dark,if (route.points.isEmpty()) route.origin.at else route.progress(displayed).position,displayed,
                             { loaded=true }, { failed=true }, { missing=it },
                             { exploring=true; selected=null }, { selected=it })
                         container.addView(renderer.view)
@@ -102,10 +106,10 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
                 if (active && loaded && focus != null) {
                     exploring=true
                     selected=focus
-                    live?.centre(focus.city.at,focus.distance,false)
+                    live?.centre(focus.city.at)
                 }
             }
-            LaunchedEffect(active,loaded,route,total) {
+            LaunchedEffect(active,loaded,route,total,visits) {
                 val renderer = live ?: return@LaunchedEffect
                 if (!active || !loaded) return@LaunchedEffect
                 val start = displayed.coerceIn(0,total)
@@ -114,7 +118,7 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
                     renderer.draw(route,value,visits)
                 }
                 try {
-                    if (start < total && ValueAnimator.areAnimatorsEnabled()) {
+                    if (total-start in 1..250_000_000L && ValueAnimator.areAnimatorsEnabled()) {
                         animate(0f,1f,animationSpec=tween(780,easing=FastOutSlowInEasing)) { t,_ ->
                             draw(start+((total-start)*t.toDouble()).toLong().coerceIn(0,total-start))
                         }
@@ -138,11 +142,30 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
                 }
             }
             if (exploring && !failed) {
-                FilledTonalButton({
+                IconButton({
                     exploring=false
                     selected=null
-                    live?.centre(route.progress(total).position,total,true)
-                },Modifier.align(Alignment.TopEnd).padding(8.dp)) { Text("Recenter") }
+                    live?.recenter(route,total)
+                },Modifier.align(Alignment.TopEnd).padding(4.dp).size(48.dp)
+                    .semantics { contentDescription = "Recenter journey" }) {
+                    Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                        contentAlignment=Alignment.Center) {
+                        val ink = MaterialTheme.colorScheme.primary
+                        Canvas(Modifier.size(22.dp)) {
+                            val r = size.minDimension/2
+                            val width = 1.8.dp.toPx()
+                            drawCircle(ink,r*.68f,style=Stroke(width))
+                            drawCircle(ink,r*.28f)
+                            for (d in listOf(Offset(r,0f),Offset(-r,0f),Offset(0f,r),Offset(0f,-r)))
+                                drawLine(ink,center+d*.68f,center+d,width)
+                        }
+                    }
+                }
+            }
+            Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = .94f)) {
+                Box(Modifier.padding(horizontal = 6.dp,vertical = 2.dp)) { MapCredits() }
             }
             selected?.let { event ->
                 Surface(Modifier.align(Alignment.BottomCenter).padding(start=8.dp,end=8.dp,bottom=40.dp),

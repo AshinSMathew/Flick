@@ -15,37 +15,102 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal const val JOURNEY_FOCUS = "journey_discovery"
 private const val CHANNEL = "journey_arrivals"
-
-private data class Saved(val raw: String, val route: Route?, val journal: Journal?)
 
 internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
     val manager = getSystemService(NotificationManager::class.java)
     // Keep the channel ID so Android retains existing mute and sound choices.
     manager.createNotificationChannel(NotificationChannel(CHANNEL, "Scroll Journey",
         NotificationManager.IMPORTANCE_DEFAULT))
-    val saved = preferences.state.filterNotNull().map { it.journeyRoute }.distinctUntilChanged()
-        .map { raw ->
-            val route = Route.decode(raw)
-            Saved(raw,route,route?.let { Journal.parse(raw,it) })
-        }
+    val router = BuildConfig.FLICK_OSRM_URL.takeIf { it.isNotEmpty() }?.let(::RoadRouter)
+    val local = LocalRouter(RoadTiles()::load)
     var previous: City? = null
-    combine(saved, stats.lifetime.filterNotNull()) { state,total -> state to total }
-        .collect { (state,total) ->
-            val (raw,existing,log) = state
-            val start = existing?.origin ?: Route.origin(raw)
-            if (previous != null && start != previous) manager.cancel(CHANNEL,1)
-            previous = start
-            if (start == null) return@collect
-            if (log != null && total < log.due &&
-                (log.route.closed || total < log.route.offsets[log.route.stops.lastIndex-1])) return@collect
+    var cachedRaw = ""
+    var pendingWrite: Pair<String,Journal>? = null
+    // Reuse immutable geometry when the preference collector observes our own commit.
+    suspend fun store(log: Journal, expected: String): Boolean {
+        val value = log.encode()
+        if (!preferences.saveJourney(value,expected=expected)) {
+            if (preferences.state.value?.journeyRoute == expected) throw java.io.IOException()
+            return false
+        }
+        pendingWrite = value to log
+        return true
+    }
+    var baseline = Long.MAX_VALUE
+    var retryAt = 0L
+    var skip = 0
+    var backoff = 30000L
+    // Schedule work only after a failure. A stationary cached route needs no timer.
+    var handledRetry = roadRetry.value
+    var wake: Job? = null
+    val saved = preferences.state.filterNotNull().map { it.journeyRoute }.distinctUntilChanged()
+    combine(saved, stats.lifetime.filterNotNull(), roadRetry) { raw,total,attempt -> Triple(raw,total,attempt) }
+        .collect { (raw,total,attempt) ->
+            if (attempt != handledRetry) {
+                handledRetry = attempt
+                retryAt = 0L
+                wake?.cancel()
+            }
             try {
-                val route = existing ?: Route(listOf(places.restore(start)), Random.nextLong())
-                val advanced = (log ?: Journal(route,emptyList())).advance(total,places,log == null)
+                if (raw != cachedRaw) {
+                    val start = Route.origin(raw)
+                    if (start != previous) {
+                        if (previous != null) manager.cancel(CHANNEL,1)
+                        wake?.cancel()
+                        previous = start
+                        baseline = total
+                        retryAt = 0
+                        skip = 0
+                        backoff = 30000L
+                        roadJournal.value = null
+                    }
+                    val restored = pendingWrite?.takeIf { it.first == raw }?.second
+                        ?: start?.let { Journal.restore(raw,it) }
+                    pendingWrite = null
+                    roadJournal.value = restored
+                    cachedRaw = raw
+                    if (restored != null && !raw.startsWith("#roads1\n")) {
+                        if (!store(restored,raw)) cachedRaw = ""
+                        return@collect
+                    }
+                }
+                val log = roadJournal.value ?: return@collect
+                val path = log.route
+                if (total < log.due) {
+                    val ahead = if (router == null) 450_000_000L else 5*KM
+                    if (path.length-total > ahead ||
+                        android.os.SystemClock.elapsedRealtime() < retryAt) return@collect
+                    routingBusy.value = true
+                    val candidates = path.candidates(places).ifEmpty {
+                        if (router == null) listOf(path.origin) else emptyList()
+                    }
+                    for (target in candidates.drop(skip).take(if (router == null) 1 else 3)) {
+                        if (preferences.state.value?.journeyRoute != raw) return@collect
+                        val leg = if (router == null) local.fetch(path,target) else router.fetch(path,target)
+                        if (leg != null) {
+                            val extended = log.append(leg,places,baseline)
+                            if (store(extended,raw)) {
+                                skip = 0
+                                backoff = 30000L
+                                retryAt = 0
+                            }
+                            return@collect
+                        }
+                        skip++
+                    }
+                    if (skip >= candidates.size) skip = 0
+                    throw java.io.IOException("No connected road")
+                }
                 val config = preferences.state.value ?: return@collect
+                val advanced = if (log.due > baseline) log else log.copy(entries=log.entries.map {
+                    if (it.status == "pending" && it.distance <= baseline) it.copy(status="historical") else it
+                })
                 val allowed = config.journeyAlerts && manager.areNotificationsEnabled() &&
                     manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE &&
                     (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -53,9 +118,9 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 val (updated,batch) = advanced.reserve(total,System.currentTimeMillis(),
                     LocalDate.now().toString(),allowed,config.journeyLimit)
                 if (updated === log) return@collect
-                val encoded = updated.encode()
                 // Reserve before posting. A process death can silence one alert but cannot replay it.
-                if (!preferences.saveJourney(encoded,expected=raw) || batch.isEmpty()) return@collect
+                if (!store(updated,raw) || batch.isEmpty()) return@collect
+                val encoded = requireNotNull(pendingWrite).first
                 val event = batch.maxWith(compareBy<Discovery> { !it.near }.thenBy { it.city.population })
                 val posted = try {
                     val open = PendingIntent.getActivity(this@monitorJourney,702,
@@ -78,11 +143,20 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 val final = updated.copy(entries=updated.entries.map {
                     if (it.key in keys) it.copy(status=posted) else it
                 })
-                preferences.saveJourney(final.encode(),expected=encoded)
+                store(final,encoded)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                android.util.Log.w("ScrollJourney","Journey update unavailable. Lifetime distance retained.")
-                kotlinx.coroutines.delay(30_000)
+            catch (e: Exception) {
+                android.util.Log.w("ScrollJourney","Journey update failed (${e.javaClass.simpleName}). Lifetime distance retained.")
+                retryAt = android.os.SystemClock.elapsedRealtime() + backoff
+                val wait = backoff
+                wake?.cancel()
+                wake = launch {
+                    delay(wait)
+                    roadRetry.value++
+                }
+                backoff = (backoff*2).coerceAtMost(30*60_000L)
+            } finally {
+                routingBusy.value = false
             }
         }
 }

@@ -69,8 +69,6 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
     fun restore(city: City) = if (city.continent.isNotEmpty()) city else
         nearby(city.at, 1.0).firstOrNull { it.at == city.at && it.country == city.country } ?: city
 
-    val hubs by lazy { places("WHERE p.id<=640 ORDER BY p.id", emptyList(), null) }
-
     suspend fun search(query: String): List<City> {
         val term = query.searchKey()
         if (term.length < 2) return emptyList()

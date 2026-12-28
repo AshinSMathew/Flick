@@ -35,11 +35,21 @@ internal fun geoFeature(type: String, coords: String) =
 internal const val EMPTY_GEO = """{"type":"FeatureCollection","features":[]}"""
 
 internal fun lineData(points: List<Point>): String {
-    val lines = points.zipWithNext(::arcLines).flatten()
-    if (lines.isEmpty()) return EMPTY_GEO
-    return geoFeature("MultiLineString",lines.joinToString(",", "[","]") { segment ->
+    if (points.size < 2) return EMPTY_GEO
+    val segments = mutableListOf(mutableListOf(points.first()))
+    for (i in 1 until points.size) {
+        val a = points[i-1]
+        val b = points[i]
+        if (abs(a.lon-b.lon) > 180) {
+            val split = arcLines(a,b)
+            segments.last().add(split.first().last())
+            segments.add(mutableListOf(split.last().first()))
+        }
+        segments.last().add(b)
+    }
+    return geoFeature("MultiLineString",segments.joinToString(",", "[","]") { segment ->
         segment.joinToString(",","[","]") { it.coordinate() }
     })
 }
 
-internal fun followZoom(total: Long) = (16.2 - 1.8*log10(1+total.toDouble()/KM)).coerceAtLeast(10.8)
+internal fun followZoom(total: Long) = (16.7 - 1.2*log10(1+total/45_000_000.0)).coerceAtLeast(15.0)

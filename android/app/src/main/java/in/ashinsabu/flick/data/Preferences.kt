@@ -164,7 +164,7 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         try {
             context.store.edit {
                 if (expected == null || it[route].orEmpty() == expected) {
-                    if (!encoded.startsWith("#earth1\n")) it.remove(seen)
+                    if (!encoded.startsWith("#roads1\n") || !it[route].orEmpty().startsWith("#roads1\n")) it.remove(seen)
                     it[route] = encoded
                     changed = true
                 }

@@ -130,8 +130,9 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                                 when (tab) {
                                     0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 4 }
                                     1 -> {
-                                        val previous by app.stats.previousDistance.collectAsStateWithLifecycle()
-                                        History(dashboardData(today, rows, live, config.dailyLimitMetres), previous)
+                                        val baselines by app.stats.dayBaselines.collectAsStateWithLifecycle()
+                                        val lifetime by app.stats.lifetime.collectAsStateWithLifecycle()
+                                        lifetime?.let { History(today, rows, live, baselines, it) }
                                     }
                                     2 -> CirclePage(app.circle, today, config.username)
                                     4 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)

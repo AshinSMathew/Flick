@@ -20,18 +20,25 @@ internal data class DashboardData(
 
 internal fun dashboardData(
     today: LocalDate, saved: List<DailyScrollStats>, live: List<DailyScrollStats>, limitMetres: Int,
+    weeksBack: Int = 0, baselines: Map<LocalDate, Long> = emptyMap(),
 ): DashboardData {
     val date = today.toString()
     val todayRows = live.filter { it.date == date }
-    val start = today.weekStart()
+    val start = today.weekStart().minusWeeks(weeksBack.coerceIn(0,2).toLong())
     val week = (0L..6L).map(start::plusDays)
     val weekStart = start.toString()
-    val rows = saved.filter { it.date >= weekStart && it.date < date } + todayRows
+    val end = start.plusWeeks(1).toString()
+    val rows = saved.filter { it.date >= weekStart && it.date < end && it.date < date } +
+        todayRows.filter { date < end }
     fun daily(data: List<DailyScrollStats>) = data.groupBy { LocalDate.parse(it.date) }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
     val current = todayRows.groupBy { it.packageId }
         .mapValues { (_, entries) -> entries.sumOf { it.total } }
     val byApp = rows.groupBy { it.packageId }
         .mapValues { (_, entries) -> daily(entries) }
-    return DashboardData(today, current, daily(rows), week, byApp, limitMetres * 1_000_000L)
+    val totals = daily(rows).toMutableMap()
+    for (day in week) if (day <= today && day in baselines) {
+        totals[day] = (totals[day] ?: 0L) + baselines.getValue(day)
+    }
+    return DashboardData(today, current, totals, week, byApp, limitMetres * 1_000_000L)
 }
