@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 open class FlickAccessibilityService : AccessibilityService() {
     private val app get() = application as FlickApp
@@ -40,10 +41,10 @@ open class FlickAccessibilityService : AccessibilityService() {
     private var widget: OverlayController? = null
     private var prefs: Settings? = null
     private lateinit var display: DisplayInfo
-    private var foreground: String? = null
-    private var window = -1
-    private var pane: String? = null
-    private var awaitFirstWindow = true
+    private var current = CounterWindow()
+    private val foreground get() = current.selected(prefs)
+    private val window get() = current.window
+    private val pane get() = current.pane
     private var rejectedInContext = 0
     private var acceptedInContext = false
     private var windowEventTime = 0L
@@ -53,11 +54,8 @@ open class FlickAccessibilityService : AccessibilityService() {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                changeWindow(null, -1, null)
-                awaitFirstWindow = false
+                changeWindow(CounterWindow())
                 windowEventTime = SystemClock.uptimeMillis()
-            } else if (eligibleScreen()) {
-                awaitFirstWindow = foreground == null
             }
             app.refreshDay()
             render()
@@ -68,7 +66,6 @@ open class FlickAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         if (scope != null) return
         display = measureDisplay(this, wm)
-        awaitFirstWindow = true
         widget = OverlayController(this, wm,
             detached = ::scheduleOverlayCheck,
             moved = { x, y -> app.preferences.position(x, y) },
@@ -80,7 +77,7 @@ open class FlickAccessibilityService : AccessibilityService() {
                 }
             },
             open = {
-                changeWindow(null, -1, null)
+                changeWindow(CounterWindow(packageName))
                 render()
                 try {
                     startActivity(Intent(this, MainActivity::class.java)
@@ -94,15 +91,13 @@ open class FlickAccessibilityService : AccessibilityService() {
         )
         listen(this, screen, Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT)
         app.status.value = TrackingStatus(connected = true)
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { owner ->
-            owner.launch {
-                app.preferences.state.collect(::updatePreferences)
-            }
-            owner.launch {
-                app.stats.todayRows.collect {
-                    rows = it
-                    render()
-                }
+        val owner = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        scope = owner
+        owner.launch { app.preferences.state.collect(::updatePreferences) }
+        owner.launch {
+            app.stats.todayRows.collect {
+                rows = it
+                render()
             }
         }
     }
@@ -110,9 +105,14 @@ open class FlickAccessibilityService : AccessibilityService() {
     private fun updatePreferences(settings: Settings?) {
         val previous = prefs
         prefs = settings
+        if (previous?.tracking != settings?.tracking ||
+            previous?.accessibilityConsent != settings?.accessibilityConsent) {
+            current = CounterWindow()
+        }
         if (previous?.accessibilityConsent != settings?.accessibilityConsent || previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
-            previous?.apps != settings?.apps
+            previous?.apps != settings?.apps || previous?.onboarding != settings?.onboarding
         ) {
+            updateEventFilter()
             resetSwipe()
             rejectedInContext = 0
             acceptedInContext = false
@@ -127,44 +127,41 @@ open class FlickAccessibilityService : AccessibilityService() {
         if (event == null || scope == null || event.eventTime < windowEventTime) return
         if (prefs?.accessibilityConsent != true || prefs?.tracking != true || prefs?.onboarding != true) return
         if (!eligibleScreen()) {
-            changeWindow(null, -1, null)
-            awaitFirstWindow = true
-            render()
-            return
-        }
-        val id = event.packageName?.toString() ?: return
-        val className = event.className?.toString().orEmpty()
-        if (sensitiveWindow(id, className) || event.isPassword) {
-            changeWindow(null, -1, null)
-            awaitFirstWindow = true
-            render()
-            return
-        }
-        if (id == packageName && className != MainActivity::class.java.name) return
-
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val keyboard = ComponentName.unflattenFromString(
-                Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
-            )?.packageName
-            if (id == keyboard || className.endsWith("Dialog")) {
-                changeWindow(null, -1, null)
-                awaitFirstWindow = true
+            if (current.confirmed != null || current.suppressed) {
+                changeWindow(CounterWindow())
                 render()
-                return
             }
-            // Temporary windows can disappear without a matching app window event.
-            // Preserve both the swipe in progress and its original event timestamp.
-            if (isTemporaryWindow(id, className, keyboard)) {
-                if (foreground != null && widget?.visible != true) scheduleOverlayCheck()
-                return
+            return
+        }
+        val id = event.packageName?.toString().orEmpty()
+        val className = event.className?.toString().orEmpty()
+        if (id == packageName && className != MainActivity::class.java.name) return
+        val transition = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val focused = event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED
+        if (transition || focused || event.isPassword || restrictedWindow(id, className)) {
+            val keyboard = if (transition) ComponentName.unflattenFromString(
+                Secure.getString(contentResolver, Secure.DEFAULT_INPUT_METHOD).orEmpty()
+            )?.packageName else null
+            val kind = classifyWindow(id, className, keyboard, event.isPassword)
+            val next = when {
+                kind == WindowKind.Restricted -> current.enter(id, event.windowId, className, kind)
+                transition && Build.VERSION.SDK_INT >= 28 &&
+                    event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_DISAPPEARED != 0 ->
+                    current.dismiss(id, event.windowId)
+                transition -> current.enter(id, event.windowId, className, kind)
+                focused && kind == WindowKind.App && id in prefs?.apps.orEmpty() &&
+                    current.acceptsReturn(id, event.windowId, focused = true) ->
+                    CounterWindow(id, event.windowId, pane)
+                else -> return
             }
             windowEventTime = event.eventTime
-            awaitFirstWindow = prefs == null || id == "com.android.systemui"
-            changeWindow(id.takeIf { it in prefs?.apps.orEmpty() }, event.windowId, className)
+            if (next == current && current.suppressed) return
+            changeWindow(next)
             render()
             return
         }
-        if (id !in prefs?.apps.orEmpty()) return
+        if (id !in prefs?.apps.orEmpty() || sensitiveWindow(id) ||
+            !current.acceptsReturn(id, event.windowId, focused = false)) return
         val pager = isPager(id, className, event.maxScrollX, event.maxScrollY, pane)
         val selected = event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
         if (selected) {
@@ -172,13 +169,12 @@ open class FlickAccessibilityService : AccessibilityService() {
         } else if (event.eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
         val settings = prefs ?: return
         if (id !in settings.apps || !settings.onboarding) return
-        // Returning from the shade can replace the app window without a
-        // corresponding window-state event. Only a selected app can recover it.
-        if (awaitFirstWindow || (foreground == id && window != event.windowId)) {
-            awaitFirstWindow = false
-            changeWindow(id, event.windowId, pane.takeIf { foreground == id })
+        // Some OEMs send only the next feed event after the panel closes.
+        if (foreground != id || window != event.windowId || current.kind != WindowKind.App) {
+            windowEventTime = event.eventTime
+            changeWindow(CounterWindow(id, event.windowId, pane))
             render()
-        } else if (foreground == id && settings.overlay && settings.tracking && widget?.visible != true) {
+        } else if (settings.overlay && widget?.visible != true) {
             scheduleOverlayCheck()
         }
         if (!canMeasure(settings.tracking, settings.paused, foreground, window, id, event.windowId)) return
@@ -212,7 +208,7 @@ open class FlickAccessibilityService : AccessibilityService() {
         }
         settleJob = scope?.launch {
             delay(SETTLE_DELAY_MS)
-            if (eligibleScreen() && canMeasure(settings.tracking, settings.paused,
+            if (!current.suppressed && eligibleScreen() && canMeasure(settings.tracking, settings.paused,
                     foreground, window, id, sample.window)) {
                 recordMeasurement(id, sample, detector.settle(display.frame.height()))
             }
@@ -222,13 +218,14 @@ open class FlickAccessibilityService : AccessibilityService() {
     private fun scheduleOverlayCheck() {
         if (overlayCheck?.isActive == true) return
         overlayCheck = scope?.launch {
-            // A system panel may still own the display on the first attempt.
-            for (wait in listOf(400L, 1_000L, 2_000L)) {
-                delay(wait)
-                if (widget?.visible == true || foreground == null || !eligibleScreen()) return@launch
+            // Leave WindowManager's detach callback first. Back off only after actual failures.
+            yield()
+            for (wait in listOf(0L, 400L, 1_000L, 2_000L)) {
+                if (wait > 0) delay(wait)
+                if (widget?.visible == true || visibleApp() == null) return@launch
                 failedOverlay = false
                 render()
-                if (!failedOverlay) break
+                if (!failedOverlay) return@launch
             }
         }
     }
@@ -270,44 +267,61 @@ open class FlickAccessibilityService : AccessibilityService() {
         app.status.value = status.copy(limited = false)
     }
 
-    private fun changeWindow(id: String?, windowId: Int, className: String?) {
-        if (foreground != id || window != windowId || pane != className) {
-            resetSwipe()
+    private fun changeWindow(next: CounterWindow) {
+        if (next == current) return
+        val changedApp = current.confirmed != next.confirmed || window != next.window || pane != next.pane
+        if (changedApp || next.suppressed) resetSwipe()
+        if (changedApp) {
             rejectedInContext = 0
             acceptedInContext = false
             app.stats.flushSoon()
-            failedOverlay = false
-            if (id != null) app.status.value = app.status.value.copy(limited = false)
+            if (next.selected(prefs) != null) app.status.value = app.status.value.copy(limited = false)
         }
-        // Some feeds emit scroll events only from views excluded from the default stream.
-        if (foreground != id || awaitFirstWindow || id == null) {
-            val info = serviceInfo
-            val flag = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-            val flags = if (id != null || awaitFirstWindow)
-                info.flags or flag else info.flags and flag.inv()
-            if (flags != info.flags) {
-                info.flags = flags
-                serviceInfo = info
-            }
+        current = next
+        failedOverlay = false
+        updateEventFilter()
+    }
+
+    private fun updateEventFilter() {
+        // No window-content access. Listen for focus only during startup or suppression,
+        // when the underlying app may regain focus without a window-state event.
+        val info = serviceInfo ?: return
+        val include = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        val focus = AccessibilityEvent.TYPE_VIEW_FOCUSED
+        val flags = if (foreground != null || current.confirmed == null) info.flags or include
+            else info.flags and include.inv()
+        val settings = prefs
+        val awaiting = settings?.tracking == true && settings.accessibilityConsent == true &&
+            settings.onboarding && (current.confirmed == null || current.suppressed)
+        val events = if (awaiting) info.eventTypes or focus else info.eventTypes and focus.inv()
+        if (flags != info.flags || events != info.eventTypes) {
+            info.flags = flags
+            info.eventTypes = events
+            serviceInfo = info
         }
-        foreground = id
-        window = windowId
-        pane = className
     }
 
     private fun eligibleScreen(): Boolean =
         getSystemService(PowerManager::class.java).isInteractive &&
             !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    private fun visibleApp() = current.visibleApp(prefs, scope != null, eligibleScreen())
+
     private fun render() {
         val settings = prefs
-        val id = foreground?.takeIf { it in settings?.apps.orEmpty() && eligibleScreen() }
         val controller = widget ?: return
-        if (id != null && settings != null && settings.accessibilityConsent == true && settings.tracking && settings.overlay && settings.onboarding && !failedOverlay) {
+        val id = visibleApp()
+        if (id != null && settings != null) {
+            if (failedOverlay && overlayCheck?.isActive == true) return
             failedOverlay = !controller.render(settings, display.frame, overlayLabel(id),
                 rows.sumOf { it.total }, rows.filter { it.packageId == id }.sumOf { it.total })
             if (failedOverlay) scheduleOverlayCheck()
-        } else controller.remove()
+        } else {
+            overlayCheck?.cancel()
+            overlayCheck = null
+            failedOverlay = false
+            controller.remove()
+        }
         app.status.value = app.status.value.copy(overlayError = failedOverlay)
     }
 
@@ -342,10 +356,9 @@ open class FlickAccessibilityService : AccessibilityService() {
         widget?.remove()
         widget = null
         resetSwipe()
-        foreground = null
-        window = -1
+        current = CounterWindow()
+        prefs = null
         windowEventTime = 0L
-        pane = null
         failedOverlay = false
         app.stats.flushSoon()
         app.status.value = TrackingStatus()

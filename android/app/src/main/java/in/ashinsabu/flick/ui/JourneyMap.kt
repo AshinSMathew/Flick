@@ -162,11 +162,6 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
                     }
                 }
             }
-            Surface(modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = .94f)) {
-                Box(Modifier.padding(horizontal = 6.dp,vertical = 2.dp)) { MapCredits() }
-            }
             selected?.let { event ->
                 Surface(Modifier.align(Alignment.BottomCenter).padding(start=8.dp,end=8.dp,bottom=40.dp),
                     shape=MaterialTheme.shapes.medium) {

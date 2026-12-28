@@ -123,7 +123,6 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
                         }
                         TextButton(hall) { Text("Hall of Fame") }
                     }
-                    if (active) Body("Daily uploads after local midnight")
                     if (data != null && data.checked > 0) {
                         val days = Duration.between(Instant.ofEpochMilli(data.checked), Instant.now()).toDays()
                         val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)

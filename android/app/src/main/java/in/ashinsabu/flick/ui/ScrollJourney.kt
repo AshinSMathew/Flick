@@ -1,6 +1,5 @@
 package `in`.ashinsabu.flick.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import java.time.Instant
@@ -10,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.semantics.*
@@ -120,14 +118,11 @@ internal fun ScrollJourney(encoded: String) {
                 }
             }
         }
-        var selected by rememberSaveable { mutableStateOf("") }
-        val choices = remember(total) { equivalents(total) }
-        val choice = choices.find { it.id == selected } ?: choices.first()
-        val equivalent = if (total > 0) choice.describe(total) else "Your virtual journey starts at zero."
-        if (total > 0) Text(equivalent,Modifier.clickable(enabled=choices.size>1,onClickLabel="Another comparison") {
-            selected = choices[(choices.indexOf(choice)+1)%choices.size].id
-        },style=meterType.bodyMedium,color=MaterialTheme.colorScheme.primary)
-        if (share) JourneyShare(route?.takeIf { it.points.isNotEmpty() && total <= it.length },total,equivalent) { share=false }
+        if (share) {
+            val caption = if (total == 0L) "Your virtual journey starts at zero."
+                else equivalents(total).firstOrNull { it.id != "pool" }?.describe(total) ?: "Every scroll counts."
+            JourneyShare(route?.takeIf { it.points.isNotEmpty() && total <= it.length }, total, caption) { share=false }
+        }
     }
     if (info) AlertDialog(onDismissRequest={ info=false },title={ Text("About Scroll Journey") },
         confirmButton={ TextButton({ info=false }) { Text("Done") } },
@@ -157,6 +152,13 @@ internal fun ScrollJourney(encoded: String) {
                     }
                 }
                 item {
+                    androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
+                        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://openmaptiles.org/")) { append("© OpenMapTiles") }
+                        append(" · ")
+                        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.openstreetmap.org/copyright")) { append("© OpenStreetMap") }
+                        append(" · ")
+                        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://docs.overturemaps.org/attribution/")) { append("Overture") }
+                    }, style = meterType.bodyMedium.copy(color = MaterialTheme.colorScheme.primary))
                     Body("Offline names and coordinates adapted and indexed from GeoNames.")
                     androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
                         withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.geonames.org/")) { append("GeoNames") }
@@ -168,15 +170,4 @@ internal fun ScrollJourney(encoded: String) {
                 }
             }
         })
-}
-
-@Composable
-internal fun MapCredits() {
-    androidx.compose.foundation.text.BasicText(androidx.compose.ui.text.buildAnnotatedString {
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://openmaptiles.org/")) { append("© OpenMapTiles") }
-        append(" · ")
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://www.openstreetmap.org/copyright")) { append("© OpenStreetMap") }
-        append(" · ")
-        withLink(androidx.compose.ui.text.LinkAnnotation.Url("https://docs.overturemaps.org/attribution/")) { append("Overture") }
-    }, style = meterType.labelSmall.copy(color=MaterialTheme.colorScheme.onSurfaceVariant))
 }

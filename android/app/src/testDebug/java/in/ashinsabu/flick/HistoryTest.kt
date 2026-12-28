@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 class HistoryTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun threeWeeksAcrossNewYear() {
+    @Test fun chartSelectionAndStoredWeeksAcrossNewYear() {
         val today = LocalDate.of(2026,12,27)
         fun row(days: Long, id: String, m: Long) =
             DailyScrollStats(today.minusDays(days).toString(),id,m*1000000L,0,0,0)
@@ -51,17 +51,44 @@ class HistoryTest {
         compose.onNodeWithText("27 Dec – 2 Jan").assertExists()
         prev.performClick()
         compose.onNodeWithText("20 Dec – 26 Dec").assertExists()
-        compose.onNode(hasText("Monday, 21 Dec") and hasClickAction()).performScrollTo().performClick()
-        compose.onNodeWithText("60.0%").assertExists()
-        compose.onNodeWithText("40.0%").assertExists()
-        prev.performScrollTo().performClick()
+        compose.onNodeWithText("Daily breakdown").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Monday, 21 Dec", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("60%").assertExists()
+        compose.onNodeWithText("40%").assertExists()
         prev.assertIsNotEnabled()
-        compose.onNodeWithText("13 Dec – 19 Dec").assertExists()
-        compose.onNodeWithText("No history recorded for this week.").assertExists()
-        next.performClick()
-        next.performClick()
+        compose.onNodeWithText("13 Dec – 19 Dec").assertDoesNotExist()
+        next.performScrollTo().performClick()
         next.assertIsNotEnabled()
         compose.onNodeWithText("27 Dec – 2 Jan").assertExists()
+    }
+
+    @Test fun currentWeekAloneKeepsOriginalLayout() {
+        val today = LocalDate.of(2026, 12, 27)
+        compose.setContent {
+            MaterialTheme {
+                History(today, emptyList(), emptyList(), mapOf(today to 0L, today.minusDays(1) to 0L), 0)
+            }
+        }
+        compose.onNodeWithText("Total distance").assertExists()
+        compose.onNodeWithText("Weekly distance").assertExists()
+        compose.onNodeWithContentDescription("Previous week").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Next week").assertDoesNotExist()
+    }
+
+    @Test fun skipsMissingWeekAndKeepsLifetimeAndOlderRecords() {
+        val today = LocalDate.of(2026, 12, 27)
+        val oldest = today.minusWeeks(2)
+        compose.setContent {
+            MaterialTheme {
+                History(today, emptyList(), emptyList(), mapOf(today to 0L, oldest to 3000000L), 15000000L)
+            }
+        }
+        compose.onNodeWithContentDescription("Previous week").performClick()
+        compose.onNodeWithText("13 Dec – 19 Dec").assertExists()
+        compose.onNodeWithText(formatDistance(15000000L)).assertExists()
+        compose.onNodeWithContentDescription("Previous week").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Next week").assertIsEnabled()
+        compose.onNodeWithContentDescription("Monday, 14 Dec, Unavailable").assertIsNotEnabled()
     }
 
     @Test fun legacyTotalsAndLateWritesStayDisjoint() = runBlocking {

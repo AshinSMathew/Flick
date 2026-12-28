@@ -16,12 +16,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CommunityTerms(agreed: Boolean, accept: (Boolean) -> Unit) {
+internal fun CommunityTerms(agreed: Boolean, compact: Boolean = false, accept: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(agreed, accept)
         Text("I agree to the community rules", Modifier.clickable { accept(!agreed) })
     }
-    Body("No abuse, hate, sexual content, threats, spam, impersonation or private details. Violations can lead to removal. Tap a name to report or block it.")
+    val rules = "No abuse, hate, sexual content, threats, spam, impersonation or private details. Violations can lead to removal. Tap a name to report or block it."
+    if (compact) {
+        var open by remember { mutableStateOf(false) }
+        TextButton({ open = true }) { Text("View rules") }
+        if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Community rules") },
+            text = { Body(rules) }, confirmButton = { TextButton({ open = false }) { Text("Close") } })
+    } else Body(rules)
 }
 
 @Composable

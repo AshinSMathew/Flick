@@ -89,8 +89,7 @@ internal fun GlobalForm(board: GlobalBoard, username: String, code: String, hall
             Section(username)
             country(code)?.let { Body(it.flag + "  " + it.name) } ?: Body("Choose a country in Settings → Profile to join.")
             Body("Your username, country, weekly distance and rank will be public.")
-            Body("Daily totals go to Supabase. Winners appear in the Hall of Fame. Enable notifications in Android settings for your final rank.")
-            CommunityTerms(agreed) { agreed = it }
+            CommunityTerms(agreed, compact = true) { agreed = it }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Button({

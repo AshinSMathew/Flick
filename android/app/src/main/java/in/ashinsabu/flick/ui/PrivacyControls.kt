@@ -2,6 +2,8 @@ package `in`.ashinsabu.flick.ui
 
 import android.app.ActivityManager
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -20,31 +22,36 @@ internal fun PrivacyControls() {
     var dialog by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    ExpandablePanel("Privacy and data", Mark.Settings) {
-        TextButton({
-            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, app.packageName)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { app.startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
-                message = "Open Android Settings → Apps → Flick → Notifications."
-            }
-        }) { Text("Notification settings") }
-        TextButton({
-            val url = "https://flick.ashinsabu.in/privacy"
-            message = ""
-            try {
-                uriHandler.openUri(url)
-            } catch (_: IllegalArgumentException) {
-                message = "Open $url in a browser."
-            } catch (_: SecurityException) {
-                message = "Open $url in a browser."
-            }
-        }) { Text("Privacy policy") }
-        TextButton({ dialog = "history" }) { Text("Clear local scroll history") }
-        TextButton({ dialog = "delete" }) { Text("Delete profile and data", color = MaterialTheme.colorScheme.error) }
-        Body("Support and reports • ashinsabu005@gmail.com")
-        if (message.isNotBlank()) Body(message)
-    }
+    var manage by rememberSaveable { mutableStateOf(false) }
+    TextButton({ manage = true }) { Text("Manage profile") }
+    if (manage) AlertDialog(onDismissRequest = { manage = false },
+        title = { Text("Manage profile") },
+        confirmButton = { TextButton({ manage = false }) { Text("Done") } },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            TextButton({
+                val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, app.packageName)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { app.startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
+                    message = "Open Android Settings → Apps → Flick → Notifications."
+                }
+            }) { Text("Notification settings") }
+            TextButton({
+                val url = "https://flick.ashinsabu.in/privacy"
+                message = ""
+                try {
+                    uriHandler.openUri(url)
+                } catch (_: IllegalArgumentException) {
+                    message = "Open $url in a browser."
+                } catch (_: SecurityException) {
+                    message = "Open $url in a browser."
+                }
+            }) { Text("Privacy policy") }
+            TextButton({ dialog = "history" }) { Text("Clear local scroll history") }
+            TextButton({ dialog = "delete" }) { Text("Delete profile and data", color = MaterialTheme.colorScheme.error) }
+            Body("Support and reports • ashinsabu005@gmail.com")
+            if (message.isNotBlank()) Body(message)
+        } })
     if (dialog.isNotEmpty()) {
         val all = dialog == "delete"
         AlertDialog(onDismissRequest = { if (!busy) dialog = "" },

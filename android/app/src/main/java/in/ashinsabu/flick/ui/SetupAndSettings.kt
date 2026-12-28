@@ -110,17 +110,16 @@ internal fun SettingsScreen(
     var showDisclosure by rememberSaveable { mutableStateOf(false) }
     ExpandablePanel("Floating widget", Mark.Widget) {
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
-        Body(when {
+        when {
             !config.overlay -> "Widget hidden."
             !config.tracking -> "Enable tracking first."
             !status.connected -> "Enable accessibility first."
             config.apps.isEmpty() -> "Choose apps below."
-            else -> "Visible in tracked apps."
-        })
+            else -> null
+        }?.let { Body(it) }
         if (config.overlay) {
             SliderSetting("Size", config.size, .8f..1.3f) { prefs.size(it) }
             SliderSetting("Opacity", config.opacity, .55f..1f) { prefs.opacity(it) }
-            TextButton(onClick = { prefs.position(1f, .15f) }) { Text("Reset widget position") }
         }
     }
     ExpandablePanel("Tracking", Mark.Target) {
@@ -128,7 +127,6 @@ internal fun SettingsScreen(
             if (it && (config.accessibilityConsent != true || !enabled)) showDisclosure = true
             else prefs.tracking(it)
         }
-        Body(trackingLabel(config, enabled, status))
         OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
     }
@@ -144,8 +142,10 @@ internal fun SettingsScreen(
             }
         }
     }
-    ExpandablePanel("Profile", Mark.Friends) { ProfileEditor(config, prefs) }
-    PrivacyControls()
+    ExpandablePanel("Profile", Mark.Friends) {
+        ProfileEditor(config, prefs)
+        PrivacyControls()
+    }
     ExpandablePanel("Journey starting point", Mark.World) {
         JourneyOrigin(config)
     }

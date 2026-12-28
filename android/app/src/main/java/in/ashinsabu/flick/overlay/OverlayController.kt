@@ -122,7 +122,13 @@ class OverlayController(
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
                 // remove() clears root first, so an intentional hide stays hidden.
-                if (root === v) detached()
+                if (root === v) {
+                    // The old parent may still be set during this callback.
+                    root = null
+                    dragging = false
+                    detail.animate().cancel()
+                    detached()
+                }
             }
         })
         handle = WidgetHandle(context).apply {
@@ -242,6 +248,7 @@ class OverlayController(
         } catch (failure: RuntimeException) {
             Log.w("Flick", "Unable to reposition accessibility overlay")
             remove()
+            detached()
         }
     }
 

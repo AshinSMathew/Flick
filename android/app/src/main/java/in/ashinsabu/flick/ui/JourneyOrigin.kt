@@ -1,9 +1,5 @@
 package `in`.ashinsabu.flick.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -215,25 +211,6 @@ internal fun JourneyOrigin(config: `in`.ashinsabu.flick.data.Settings) {
                 }
             }) { Text("Change start") } },
             dismissButton = { TextButton({ pending=null }) { Text("Cancel") } })
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        message = if (it) "" else "Notifications are off in Android settings."
-    }
-    val needsPermission = android.os.Build.VERSION.SDK_INT >= 33 &&
-        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    Toggle("Scroll Journey notifications",config.journeyAlerts) {
-        app.preferences.journeyAlerts(it)
-        if (it && needsPermission) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-    if (config.journeyAlerts) {
-        Body("Maximum per day")
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            for (n in 1..3) FilterChip(config.journeyLimit == n,
-                { app.preferences.journeyLimit(n) }, { Text(n.toString()) })
-        }
-        if (needsPermission) TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-            Text("Allow notifications")
-        }
     }
     if (message.isNotBlank()) Body(message)
 }

@@ -86,7 +86,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    if (joined.isEmpty()) Body("Circles share your name and daily distance after midnight.")
+    if (joined.isEmpty()) Body("Create a circle to compete with friends each week.")
     joined.sortedByDescending { it.key == latest }.forEach { item ->
         key(item.key) {
             val account = circle.account(item.key)

@@ -29,7 +29,6 @@ import `in`.ashinsabu.flick.data.Preferences
 import `in`.ashinsabu.flick.data.Settings
 import `in`.ashinsabu.flick.formatDistance
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun Home(
@@ -41,11 +40,7 @@ internal fun Home(
     }
     var editing by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
-                style = meterType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(R.string.app_name), style = meterType.headlineLarge)
-        }
+        Text(stringResource(R.string.app_name), Modifier.weight(1f), style = meterType.headlineLarge)
         Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(48.dp))
     }
 
