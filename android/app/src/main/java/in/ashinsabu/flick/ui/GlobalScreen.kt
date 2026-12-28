@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.pullToRefreshIndicator
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -67,12 +69,12 @@ internal fun GlobalScreen(board: GlobalBoard, username: String, code: String, to
     var offset by rememberSaveable(week.toString()) { mutableIntStateOf(0) }
     var page by remember(week) { mutableStateOf(board.cached(week)) }
     var error by remember(week) { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember(week) { mutableStateOf(true) }
     LaunchedEffect(week, offset, revision, refresh, today) {
         loading = true
         error = null
         try {
-            val loaded = board.load(week, offset)
+            val loaded = loadRanking { board.load(week, offset) }
             if (offset > 0 && loaded.rows.isEmpty()) offset = 0 else page = loaded
         } catch (e: Exception) { error = e.globalMessage() }
         finally { loading = false }
@@ -104,6 +106,16 @@ internal fun GlobalScreen(board: GlobalBoard, username: String, code: String, to
 internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage?, loading: Boolean,
     error: String?, joined: Boolean, syncPending: Boolean, refresh: () -> Unit,
     leave: () -> Unit, switchWeek: () -> Unit, paginate: (Int) -> Unit, hall: () -> Unit) {
+    LoadingContent(loading && data == null && error == null) {
+        RankingContent(week, current, data, loading, error, joined, syncPending, refresh, leave, switchWeek, paginate, hall)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RankingContent(week: LocalDate, current: LocalDate, data: GlobalPage?, loading: Boolean,
+    error: String?, joined: Boolean, syncPending: Boolean, refresh: () -> Unit,
+    leave: () -> Unit, switchWeek: () -> Unit, paginate: (Int) -> Unit, hall: () -> Unit) {
     val active = week == current
     val number = weekNumber(week)
     val scroll = rememberLazyListState()
@@ -114,7 +126,16 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
                 fontWeight = FontWeight.SemiBold)
             TextButton(leave) { Text("Leave", color = MaterialTheme.colorScheme.error) }
         }
-        PullToRefreshBox(isRefreshing = loading && data != null, onRefresh = refresh, modifier = Modifier.weight(1f)) {
+        val pull = rememberPullToRefreshState()
+        val refreshing = loading && data != null
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = refresh, state = pull,
+            modifier = Modifier.weight(1f), indicator = {
+                if (refreshing || pull.distanceFraction > 0f) {
+                    FlickLoader(Modifier.align(Alignment.TopCenter).pullToRefreshIndicator(
+                        pull, refreshing, containerColor = MaterialTheme.colorScheme.surface
+                    ).padding(4.dp))
+                }
+            }) {
             LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(vertical = 10.dp)) {
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -134,11 +155,10 @@ internal fun GlobalContent(week: LocalDate, current: LocalDate, data: GlobalPage
                         if (!active || number > 1) TextButton(switchWeek, contentPadding = PaddingValues(0.dp)) {
                             Text(if (active) "Last week’s results" else "This week")
                         }
-                        TextButton(refresh, enabled = !loading, contentPadding = PaddingValues(0.dp)) { Text("Refresh") }
+                        TextButton(refresh, enabled = !loading, contentPadding = PaddingValues(0.dp)) { Text(if (error == null) "Refresh" else "Retry") }
                     }
                     if (joined) Body("You’ve joined the Global Leaderboard.")
                     if (syncPending) Body("Daily upload pending. Flick will retry automatically.")
-                    if (loading && data == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
                     when {
                         data?.pending == true -> Body("Last week’s global rankings are being finalized. Results arrive Tuesday at 00:00 UTC.")
@@ -189,7 +209,7 @@ internal fun HallOfFame(load: suspend (Int) -> List<WeeklyWinner>, close: () -> 
     var rows by remember(offset, retry) { mutableStateOf<List<WeeklyWinner>?>(null) }
     var error by remember(offset, retry) { mutableStateOf<String?>(null) }
     LaunchedEffect(offset, retry) {
-        try { rows = load(offset) }
+        try { rows = loadRanking { load(offset) } }
         catch (e: Exception) { error = e.globalMessage() }
     }
     AlertDialog(onDismissRequest = close, title = { Text("Hall of Fame") },
@@ -202,7 +222,7 @@ internal fun HallOfFame(load: suspend (Int) -> List<WeeklyWinner>, close: () -> 
                         Body(error.orEmpty())
                         TextButton({ retry++ }) { Text("Retry") }
                     }
-                    winners == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    winners == null -> FlickLoader(Modifier.fillMaxWidth().height(144.dp))
                     winners.isEmpty() -> Body("Weekly winners will appear here once results are final.")
                     else -> LazyColumn(Modifier.heightIn(max = 340.dp)) {
                         items(winners.take(PAGE_SIZE), key = { it.week.toEpochDay() }) { winner ->

@@ -53,7 +53,9 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
     val today by app.today.collectAsStateWithLifecycle()
     val rows by app.stats.rows.collectAsStateWithLifecycle()
     val live by app.stats.todayRows.collectAsStateWithLifecycle()
-    val loaded = rememberCatalog()
+    var retry by remember { mutableIntStateOf(0) }
+    var catalogError by remember(retry) { mutableStateOf(false) }
+    val loaded = rememberCatalog(retry) { catalogError = true }
     val catalog = loaded.orEmpty()
     val installed = catalog.keys
     val config = settings?.let { it.copy(apps = it.apps.intersect(installed)) }
@@ -63,6 +65,8 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
         else -> isSystemInDarkTheme()
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val needsStats = config?.onboarding == true && config.username.isNotEmpty() && tab in 0..1
+    val lifetime = if (needsStats) app.stats.lifetime.collectAsStateWithLifecycle().value else null
     val focus by app.journeyFocus.collectAsStateWithLifecycle()
     LaunchedEffect(focus) { if (focus != null) tab = 0 }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,27 +119,38 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                     }
                 },
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding().padding(horizontal = 20.dp)) {
-                    if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
-                    if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
-                    when {
-                        config == null || loaded == null -> if (!prefsError) CircularProgressIndicator(Modifier.padding(24.dp))
-                        config.username.isEmpty() -> NameSetup(app.preferences, config)
-                        !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
-                        tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
-                        else -> key(tab) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                                when (tab) {
-                                    0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 4 }
-                                    1 -> {
-                                        val baselines by app.stats.dayBaselines.collectAsStateWithLifecycle()
-                                        val lifetime by app.stats.lifetime.collectAsStateWithLifecycle()
-                                        lifetime?.let { History(today, rows, live, baselines, it) }
+                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                    val waitingStats = needsStats && lifetime == null
+                    StartupContent(
+                        loading = config == null || loaded == null || waitingStats,
+                        failed = catalogError || (config == null && prefsError) || (waitingStats && storageError),
+                        retry = {
+                            retry++
+                            if (waitingStats) app.stats.flushSoon()
+                        },
+                    ) {
+                        if (config == null) return@StartupContent
+                        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                            if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
+                            if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
+                            when {
+                                config.username.isEmpty() -> NameSetup(app.preferences, config)
+                                !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
+                                tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
+                                else -> key(tab) {
+                                    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
+                                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                        if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                                        when (tab) {
+                                            0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 4 }
+                                            1 -> {
+                                                val baselines by app.stats.dayBaselines.collectAsStateWithLifecycle()
+                                                lifetime?.let { History(today, rows, live, baselines, it) }
+                                            }
+                                            2 -> CirclePage(app.circle, today, config.username)
+                                            4 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
+                                        }
                                     }
-                                    2 -> CirclePage(app.circle, today, config.username)
-                                    4 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
                                 }
                             }
                         }

@@ -15,6 +15,11 @@ import `in`.ashinsabu.flick.FlickApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+// Bound the entire ranking read, including any wait for an in-flight sync.
+internal suspend fun <T : Any> loadRanking(fetch: suspend () -> T): T =
+    kotlinx.coroutines.withTimeoutOrNull(35_000) { fetch() }
+        ?: throw java.io.IOException("Ranking request timed out")
+
 @Composable
 internal fun CommunityTerms(agreed: Boolean, compact: Boolean = false, accept: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

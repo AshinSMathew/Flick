@@ -133,7 +133,7 @@ internal fun JourneyMap(route: Route, total: Long, previous: Long, visits: List<
             val cover by animateFloatAsState(if (loaded) 0f else 1f,tween(320),label="Map reveal")
             if (!failed && cover > 0f) Box(Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=cover)),contentAlignment=Alignment.Center) {
-                if (active && !loaded) CircularProgressIndicator(Modifier.size(24.dp))
+                if (active && !loaded) FlickLoader()
             }
             if (failed || missing) {
                 Surface(Modifier.align(if (failed) Alignment.Center else Alignment.TopStart).padding(8.dp),

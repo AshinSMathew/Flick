@@ -27,22 +27,28 @@ import kotlinx.coroutines.withContext
 internal val LocalCatalog = compositionLocalOf<Map<String, String>> { emptyMap() }
 
 @Composable
-internal fun rememberCatalog(): Map<String, String>? {
+internal fun rememberCatalog(retry: Int, onError: () -> Unit): Map<String, String>? {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<Map<String, String>?>(null) }
-    LifecycleResumeEffect(context) {
+    LifecycleResumeEffect(context, retry) {
         val job = scope.launch {
-            catalog = withContext(Dispatchers.IO) {
-                val pm = context.packageManager
-                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                pm.queryIntentActivities(intent, 0)
-                    .map { it.activityInfo.applicationInfo }
-                    .filter { it.enabled && it.packageName != context.packageName &&
-                        !`in`.ashinsabu.flick.tracking.sensitiveWindow(it.packageName) }
-                    .distinctBy { it.packageName }
-                    .map { it.packageName to runCatching { it.loadLabel(pm).toString() }.getOrDefault(it.packageName) }
-                    .sortedBy { it.second.lowercase() }.toMap()
+            try {
+                catalog = withContext(Dispatchers.IO) {
+                    val pm = context.packageManager
+                    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    pm.queryIntentActivities(intent, 0)
+                        .map { it.activityInfo.applicationInfo }
+                        .filter { it.enabled && it.packageName != context.packageName &&
+                            !`in`.ashinsabu.flick.tracking.sensitiveWindow(it.packageName) }
+                        .distinctBy { it.packageName }
+                        .map { it.packageName to runCatching { it.loadLabel(pm).toString() }.getOrDefault(it.packageName) }
+                        .sortedBy { it.second.lowercase() }.toMap()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                if (catalog == null) onError()
             }
         }
         onPauseOrDispose { job.cancel() }

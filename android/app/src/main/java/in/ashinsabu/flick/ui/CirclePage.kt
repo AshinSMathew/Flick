@@ -104,14 +104,14 @@ private fun CircleDetails(circle: FriendCircle, account: CircleAccount, item: Jo
     val synced by account.synced.collectAsStateWithLifecycle()
     var data by remember(today) { mutableStateOf<Board?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember(today) { mutableStateOf(true) }
     var confirm by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(today) { mutableStateOf<String?>(null) }
     LaunchedEffect(today, synced, reload) {
         loading = true
         error = null
         try {
-            data = account.board()
+            data = loadRanking { account.board() }
         } catch (e: Exception) {
             error = e.circleMessage()
         } finally { loading = false }
@@ -126,22 +126,25 @@ private fun CircleDetails(circle: FriendCircle, account: CircleAccount, item: Jo
             OutlinedButton({ clipboard.setText(AnnotatedString(item.code)) }) { Text("Copy code") }
         }
     }
-    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    data?.let { board ->
-        Detail("Member", "This week")
-        board.members.forEachIndexed { index, friend ->
-            HorizontalDivider()
-            val distance = friend.total?.let(::formatDistance) ?: "—"
-            val label = (index + 1).toString() + ". " + friend.name
-            if (friend.self) Detail(label + " (you)", distance)
-            else CommunityItem(item.key + ":" + friend.name, friend.name, { account.report(friend.name, it) }) {
-                Detail(label, distance)
+    LoadingContent(loading && data == null, Modifier.fillMaxWidth()) {
+        data?.let { board ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Detail("Member", "This week")
+                board.members.forEachIndexed { index, friend ->
+                    HorizontalDivider()
+                    val distance = friend.total?.let(::formatDistance) ?: "—"
+                    val label = (index + 1).toString() + ". " + friend.name
+                    if (friend.self) Detail(label + " (you)", distance)
+                    else CommunityItem(item.key + ":" + friend.name, friend.name, { account.report(friend.name, it) }) {
+                        Detail(label, distance)
+                    }
+                }
             }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton({ reload++ }, enabled = !loading) { Text("Refresh") }
+        TextButton({ reload++ }, enabled = !loading) { Text(if (error == null) "Refresh" else "Retry") }
         TextButton({ confirm = true }, enabled = !loading) { Text("Leave", color = MaterialTheme.colorScheme.error) }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },

@@ -84,7 +84,7 @@ internal class LiveMap(
     init {
         MapLibre.getInstance(context.applicationContext)
         val options = MapLibreMapOptions.createFromAttributes(context)
-            .logoEnabled(false).attributionEnabled(true)
+            .logoEnabled(false).attributionEnabled(false)
             .textureMode(true).compassEnabled(false).rotateGesturesEnabled(false)
             .tiltGesturesEnabled(false).setPrefetchZoomDelta(0)
             .foregroundLoadColor(if (dark) NIGHT else 0xffeef1eb.toInt())
