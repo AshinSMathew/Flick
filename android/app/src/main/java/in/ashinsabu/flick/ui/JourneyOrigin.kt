@@ -174,7 +174,7 @@ internal fun StartingCityPicker(index: PlaceIndex, city: City?, save: suspend (C
     var expanded by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    PlaceField("Select your starting place", city, index, expanded, !saving,
+    PlaceField("Your location", city, index, expanded, !saving,
         { expanded = true; failed = false }, { expanded = false }) { place ->
         if (place.at != city?.at) {
             saving = true
@@ -195,6 +195,23 @@ internal fun JourneyOrigin(config: `in`.ashinsabu.flick.data.Settings) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<City?>(null) }
+    var resolving by remember { mutableStateOf(false) }
+    var resolveFailed by remember { mutableStateOf(false) }
+    var showConflict by remember(config.locationConflict) { mutableStateOf(config.locationConflict) }
+    if (showConflict && config.locationConflict && city != null) {
+        AlertDialog(onDismissRequest = { showConflict = false },
+            title = { Text("Confirm your location") },
+            text = { Body("Your saved country differs from your journey location. Use ${city.label} for both?") },
+            confirmButton = { TextButton(onClick = {
+                resolving = true
+                scope.launch {
+                    resolveFailed = !app.preferences.useJourneyLocationCountry(raw)
+                    resolving = false
+                }
+            }, enabled = !resolving) { Text(if (resolving) "Saving…" else "Use this location") } },
+            dismissButton = { TextButton(onClick = { showConflict = false }) { Text("Decide later") } })
+    }
+    if (resolveFailed) Body("Couldn’t save the location. Try again.")
     StartingCityPicker(app.places, city) {
         if (city == null) app.preferences.saveJourney(it.encode(), expected=raw)
         else { pending = it; true }

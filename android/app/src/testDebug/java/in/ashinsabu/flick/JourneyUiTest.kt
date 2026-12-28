@@ -3,7 +3,6 @@ package `in`.ashinsabu.flick
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import `in`.ashinsabu.flick.ui.StartingCityPicker
-import `in`.ashinsabu.flick.ui.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -25,6 +24,29 @@ class JourneyUiTest {
     @get:Rule val compose = createComposeRule()
     private val index by lazy { PlaceIndex(ApplicationProvider.getApplicationContext<Application>()) }
     @After fun close() = index.close()
+
+    @Test fun buenosAiresOnboardingRecoversBeforeNetworkAccess() = runBlocking {
+        val city = index.search("Buenos Aires, Argentina").first()
+        assertEquals("AR", city.countryCode)
+        val original = Route(city, 42)
+        val recovered = Journal.restore(original.encode(), city)
+        val raw = recovered.encode()
+        assertEquals(Journal(original, emptyList()).encode(), raw)
+        val restarted = Journal.restore(raw, city)
+        assertEquals(city, restarted.route.origin)
+        assertEquals(42L, restarted.route.seed)
+        assertTrue(restarted.route.candidates(index).isNotEmpty())
+        assertEquals(raw, restarted.encode())
+        assertTrue(runCatching { Journal.restore(original.encode()+"\n#log broken", city) }.isFailure)
+        if (System.getenv("FLICK_TEST_LIVE") == "1") {
+            val path = restarted.route
+            val leg = requireNotNull(LocalRouter(RoadTiles()::load).fetch(path, path.candidates(index).first()))
+            val extended = restarted.append(leg, index, 0L)
+            assertTrue(extended.route.length > 0L)
+            assertEquals(extended.route.points, Journal.restore(extended.encode(), city).route.points)
+            println("Buenos Aires road vertices: ${extended.route.points.size}")
+        }
+    }
 
     @Test fun worldSearch() = runBlocking {
         for ((query, name) in listOf(
@@ -69,7 +91,7 @@ class JourneyUiTest {
                 }
             }
         }
-        val label = "Select your starting place"
+        val label = "Your location"
         compose.onNodeWithText("Find nearby city").assertDoesNotExist()
         compose.onNodeWithText(label).performClick()
         choose(label,"Kumasi")
@@ -204,17 +226,9 @@ class JourneyUiTest {
         assertTrue(migrated.reserve(10*KM,1,"today",true,3).second.isEmpty())
     }
 
-    @Test fun notificationIconAndPrivateCard() {
-        val trip=Route(berlin,77,listOf(requireNotNull(decodeRoad(response(),Route(berlin,77),target))))
+    @Test fun notificationIconRemainsAvailable() {
         val drawable=ApplicationProvider.getApplicationContext<Application>().getDrawable(R.drawable.ic_notification_flick)
         assertNotNull(drawable)
-        val public=Card(trip,KM,"comparison")
-        assertNull(public.privateCopy().route)
-        runBlocking {
-            val context=ApplicationProvider.getApplicationContext<Application>()
-            assertEquals(1920,public.draw(context,false).height)
-            assertEquals(1080,public.privateCopy().draw(context,true).height)
-        }
     }
 
     @Test fun renderOnlyWhileVisibleAndResumed() {

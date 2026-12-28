@@ -134,7 +134,7 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                             if (prefsError) Text("Couldn’t access local settings.", color = MaterialTheme.colorScheme.error)
                             if (storageError) Text("Couldn’t access saved statistics.", color = MaterialTheme.colorScheme.error)
                             when {
-                                config.username.isEmpty() -> NameSetup(app.preferences, config)
+                                config.username.isEmpty() || config.journeyRoute.isEmpty() -> NameSetup(app.preferences, config, app.places)
                                 !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
                                 tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
                                 else -> key(tab) {

@@ -54,6 +54,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
         .collect { (raw,total,attempt) ->
             if (attempt != handledRetry) {
                 handledRetry = attempt
+                roadRetryPending.value = false
                 retryAt = 0L
                 wake?.cancel()
             }
@@ -61,6 +62,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 if (raw != cachedRaw) {
                     val start = Route.origin(raw)
                     if (start != previous) {
+                        roadRetryPending.value = false
                         if (previous != null) manager.cancel(CHANNEL,1)
                         wake?.cancel()
                         previous = start
@@ -75,8 +77,9 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                     pendingWrite = null
                     roadJournal.value = restored
                     cachedRaw = raw
-                    if (restored != null && !raw.startsWith("#roads1\n")) {
-                        if (!store(restored,raw)) cachedRaw = ""
+                    if (restored != null && (!raw.startsWith("#roads1\n") || "\n#log " !in raw)) {
+                        cachedRaw = ""
+                        store(restored,raw)
                         return@collect
                     }
                 }
@@ -86,7 +89,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                     val ahead = if (router == null) 450_000_000L else 5*KM
                     if (path.length-total > ahead ||
                         android.os.SystemClock.elapsedRealtime() < retryAt) return@collect
-                    routingBusy.value = true
+                    roadRetryPending.value = false
                     val candidates = path.candidates(places).ifEmpty {
                         if (router == null) listOf(path.origin) else emptyList()
                     }
@@ -146,6 +149,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 store(final,encoded)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                roadRetryPending.value = true
                 android.util.Log.w("ScrollJourney","Journey update failed (${e.javaClass.simpleName}). Lifetime distance retained.")
                 retryAt = android.os.SystemClock.elapsedRealtime() + backoff
                 val wait = backoff
@@ -155,8 +159,6 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                     roadRetry.value++
                 }
                 backoff = (backoff*2).coerceAtMost(30*60_000L)
-            } finally {
-                routingBusy.value = false
             }
         }
 }

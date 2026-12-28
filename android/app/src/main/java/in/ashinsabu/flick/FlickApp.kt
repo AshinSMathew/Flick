@@ -39,7 +39,7 @@ data class TrackingStatus(
 class FlickApp : Application() {
     internal val roadJournal = MutableStateFlow<`in`.ashinsabu.flick.journey.Journal?>(null)
     internal val roadRetry = MutableStateFlow(0L)
-    internal val routingBusy = MutableStateFlow(false)
+    internal val roadRetryPending = MutableStateFlow(false)
     internal val journeyFocus = MutableStateFlow<String?>(null)
     internal val places by lazy { PlaceIndex(this) }
     internal val global by lazy { GlobalBoard(this) }
@@ -67,15 +67,15 @@ class FlickApp : Application() {
     override fun onCreate() {
         super.onCreate()
         scheduleUploads()
-        if (circle.configured) {
-            // Process lifetime only. WorkManager still handles a stopped process or reboot.
-            try {
-                getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
-                    UploadConnectivity { scope.launch { recoverUploads() } }
-                )
-            } catch (e: RuntimeException) {
-                Log.w("Flick", "Network callback unavailable, using scheduled uploads")
-            }
+        try {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
+                UploadConnectivity {
+                    if (roadRetryPending.value) roadRetry.value++
+                    if (circle.configured) scope.launch { recoverUploads() }
+                }
+            )
+        } catch (e: RuntimeException) {
+            Log.w("Flick", "Network callback unavailable, using scheduled retries")
         }
         scope.launch { limitNotifier.monitor() }
         scope.launch { monitorJourney() }

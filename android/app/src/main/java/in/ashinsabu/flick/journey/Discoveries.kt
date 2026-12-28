@@ -124,7 +124,13 @@ internal data class Journal(val route: Route, val entries: List<Discovery>, val 
         }.getOrNull()
 
         fun restore(raw: String, city: City): Journal {
-            if (raw.startsWith("#roads1\n")) return requireNotNull(parse(raw,requireNotNull(Route.decode(raw))))
+            if (raw.startsWith("#roads1\n")) {
+                val path = requireNotNull(Route.decode(raw))
+                // Earlier onboarding builds saved the origin and seed without a journal.
+                if (path.legs.isEmpty() && raw.trimEnd() == path.encode().trimEnd())
+                    return Journal(path, emptyList())
+                return requireNotNull(parse(raw,path))
+            }
             val seed = raw.substringAfter("\n#seed ","").substringBefore('\n').toLongOrNull()
                 ?: kotlin.random.Random.nextLong()
             val route = Route(city,seed)

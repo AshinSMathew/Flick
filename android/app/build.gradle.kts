@@ -21,8 +21,8 @@ android {
         applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 18
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.4")
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 19
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.5")
         val router = (localProperties.getProperty("FLICK_OSRM_URL")
             ?: providers.gradleProperty("FLICK_OSRM_URL").orNull).orEmpty().trim().trimEnd('/')
         require(router.isEmpty() || router.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._-]+)*")))

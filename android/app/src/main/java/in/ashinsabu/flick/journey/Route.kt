@@ -41,14 +41,15 @@ internal data class Point(val lat: Double, val lon: Double) {
 }
 
 internal data class City(val name: String, val country: String, val region: String,
-                         val continent: String, val at: Point, val population: Int, val capital: Boolean = false, val kind: String = "") {
+                         val continent: String, val at: Point, val population: Int, val capital: Boolean = false, val kind: String = "",
+                         val countryCode: String = "") {
     val label get() = listOf(name, region, country).filter(String::isNotBlank).distinct().joinToString(", ")
-    fun encode() = listOf(name,country,region,continent,at.lat,at.lon,population,capital,kind).joinToString("\t")
+    fun encode() = listOf(name,country,region,continent,at.lat,at.lon,population,capital,kind,countryCode).joinToString("\t")
     companion object {
         fun parse(line: String): City {
             val f = line.split('\t')
             require(f[0].isNotBlank() && f[1].isNotBlank())
-            return City(f[0],f[1],f[2],f[3],Point(f[4].toDouble(),f[5].toDouble()),f[6].toInt(),f.getOrNull(7)=="true",f.getOrNull(8).orEmpty())
+            return City(f[0],f[1],f[2],f[3],Point(f[4].toDouble(),f[5].toDouble()),f[6].toInt(),f.getOrNull(7)=="true",f.getOrNull(8).orEmpty(),f.getOrNull(9).orEmpty())
         }
     }
 }

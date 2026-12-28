@@ -20,3 +20,6 @@ internal fun countriesMatching(query: String): List<Country> {
     return countries.filter { it.name.contains(term, true) || it.code.equals(term, true) }
         .sortedByDescending { it.code.equals(term, true) }
 }
+
+internal fun countryCodeForName(name: String): String =
+    countries.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.code.orEmpty()

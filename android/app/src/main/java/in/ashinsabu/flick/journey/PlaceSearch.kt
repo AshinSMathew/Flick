@@ -41,12 +41,12 @@ internal class PlaceIndex(private val context: Context) : AutoCloseable {
     }
 
     private fun places(source: String, args: List<String>, signal: CancellationSignal?): List<City> {
-        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop,c.continent,p.id,p.kind
+        val sql = """SELECT p.name,c.name,r.name,p.lat,p.lon,p.pop,c.continent,p.id,p.kind,c.code
             FROM place p JOIN region r ON p.area=r.id JOIN country c ON c.code=r.code $source"""
         return db.rawQuery(sql,args.toTypedArray(),signal).use { rows ->
             buildList {
                 while (rows.moveToNext()) add(City(rows.getString(0),rows.getString(1),rows.getString(2),rows.getString(6),
-                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5), rows.getInt(7)<=241,rows.getString(8).orEmpty()))
+                    Point(rows.getInt(3)/1e5,rows.getInt(4)/1e5),rows.getInt(5), rows.getInt(7)<=241,rows.getString(8).orEmpty(),rows.getString(9)))
             }
         }
     }

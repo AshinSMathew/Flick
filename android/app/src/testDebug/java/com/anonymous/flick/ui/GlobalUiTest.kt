@@ -79,18 +79,9 @@ class GlobalUiTest {
         assertEquals(true, consent)
     }
 
-    @Test fun chooseAndChangeCountry() {
-        compose.setContent {
-            val code = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-            MaterialTheme { CountryDropdown(code.value) { code.value = it } }
-        }
-        compose.onNodeWithText("Country (optional)").performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("IN")
-        compose.onNodeWithText("India").performClick()
-        compose.onNodeWithText("India", substring = true).performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("United King")
-        compose.onNodeWithText("United Kingdom").performClick()
-        compose.onNodeWithText("United Kingdom", substring = true).assertIsDisplayed()
+    @Test fun leaderboardCountryIsDerivedFromLocationCountry() {
+        assertEquals("IN", countryCodeForName("India"))
+        assertEquals("GB", countryCodeForName("United Kingdom"))
     }
 
     @Test fun leavingRequiresConfirmation() {

@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import `in`.ashinsabu.flick.countryCodeForName
+import `in`.ashinsabu.flick.journey.Route
+import `in`.ashinsabu.flick.journey.City
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -37,6 +40,7 @@ data class Settings(
     val appLimits: Map<LimitScope, Int> = emptyMap(),
     val username: String = "",
     val countryCode: String = "",
+    val locationConflict: Boolean = false,
     val journeyRoute: String = "",
     val journeySeen: Long = 0L,
     val journeyAlerts: Boolean = true,
@@ -105,7 +109,16 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                         values[limitKey(scope)]?.let { scope to it }
                     }.toMap(),
                     username = values[username].orEmpty(),
-                    countryCode = values[countryCode] ?: previousCountry,
+                    countryCode = run {
+                        val saved = (values[countryCode] ?: previousCountry).uppercase()
+                        val location = Route.origin(values[route].orEmpty())?.let { it.countryCode.ifEmpty { countryCodeForName(it.country) } }.orEmpty()
+                        if (saved.isEmpty() || location.isEmpty() || saved == location) location.ifEmpty { saved } else saved
+                    },
+                    locationConflict = run {
+                        val saved = (values[countryCode] ?: previousCountry).uppercase()
+                        val location = Route.origin(values[route].orEmpty())?.let { it.countryCode.ifEmpty { countryCodeForName(it.country) } }.orEmpty()
+                        saved.isNotEmpty() && location.isNotEmpty() && saved != location
+                    },
                     sentAlerts = values[receipts].orEmpty(),
                 )
             }.retryWhen { failure, _ ->
@@ -138,6 +151,15 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         }
     }
 
+    internal fun saveProfileAndLocation(name: String, city: City, routeValue: String) = edit {
+        val code = city.countryCode.ifEmpty { countryCodeForName(city.country) }
+        require(name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")) && code.isNotEmpty())
+        it[username] = name.trim()
+        it[countryCode] = code
+        if (it[route] != routeValue) it.remove(seen)
+        it[route] = routeValue
+    }
+
     fun saveProfile(name: String, code: String) = edit {
         it[username] = name.trim()
         it[countryCode] = code
@@ -166,6 +188,27 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
                 if (expected == null || it[route].orEmpty() == expected) {
                     if (!encoded.startsWith("#roads1\n") || !it[route].orEmpty().startsWith("#roads1\n")) it.remove(seen)
                     it[route] = encoded
+                    // A background route extension or repair must not resolve a profile conflict.
+                    if (!encoded.startsWith("#roads1\n")) Route.origin(encoded)?.let { city ->
+                        city.countryCode.ifEmpty { countryCodeForName(city.country) }
+                            .takeIf(String::isNotEmpty)?.let { code -> it[countryCode] = code }
+                    }
+                    changed = true
+                }
+            }
+        } catch (_: IOException) { return false }
+        return changed
+    }
+
+    suspend fun useJourneyLocationCountry(expected: String): Boolean {
+        val city = Route.origin(expected) ?: return false
+        val code = city.countryCode.ifEmpty { countryCodeForName(city.country) }
+        if (code.isEmpty()) return false
+        var changed = false
+        try {
+            context.store.edit {
+                if (it[route].orEmpty() == expected) {
+                    it[countryCode] = code
                     changed = true
                 }
             }
