@@ -30,7 +30,11 @@ import `in`.ashinsabu.flick.journey.Journal
 import `in`.ashinsabu.flick.journey.PlaceIndex
 import `in`.ashinsabu.flick.journey.Route
 
-private const val disclosure = "Flick uses Android’s Accessibility Service to estimate distance in apps you select. It checks app and window identifiers to show or hide the counter and uses vertical scroll measurements, page changes and screen size. It does not read messages or screen text.\n\nPer-app totals stay on this phone. If you join a circle or Global, Flick sends your username and completed daily totals to Supabase for rankings. Global also shares your chosen country.\n\nPause on Home or turn off tracking or accessibility in Settings. If you decline, automatic measurement and the widget stay off. You can still view saved statistics."
+private const val disclosure =
+    "Flick uses Android's Accessibility Service to measure scrolling distance using app and window identifiers, " +
+    "scroll events, page changes and screen size, and to manage the floating counter. It never reads messages or on-screen text.\n\n" +
+    "Per-app totals stay on this phone. If you join a circle or Global, Flick sends your username and completed daily totals to Supabase for rankings. Global also shares your chosen country.\n\n" +
+    "Pause on Home or turn off tracking or accessibility in Settings. If you decline, automatic measurement and the widget stay off. You can still view saved statistics."
 
 @Composable
 internal fun TrackingDisclosure(agree: () -> Unit, decline: () -> Unit) {
@@ -112,9 +116,8 @@ internal fun ExpandablePanel(title: String, icon: Mark? = null, open: Boolean = 
 @Composable
 internal fun SettingsScreen(
     config: Settings, enabled: Boolean, status: TrackingStatus, prefs: Preferences,
-    installed: Set<String>, accessibility: () -> Unit,
+    installed: Set<String>, showDisclosure: () -> Unit,
 ) {
-    var showDisclosure by rememberSaveable { mutableStateOf(false) }
     ExpandablePanel("Floating widget", Mark.Widget) {
         Toggle("Show floating widget", config.overlay) { prefs.overlay(it) }
         when {
@@ -131,10 +134,10 @@ internal fun SettingsScreen(
     }
     ExpandablePanel("Tracking", Mark.Target) {
         Toggle("Enable tracking", config.tracking && config.accessibilityConsent == true) {
-            if (it && (config.accessibilityConsent != true || !enabled)) showDisclosure = true
+            if (it && (config.accessibilityConsent != true || !enabled)) showDisclosure()
             else prefs.tracking(it)
         }
-        OutlinedButton(onClick = { showDisclosure = true }) { Text("Open Accessibility Settings") }
+        OutlinedButton(onClick = showDisclosure) { Text("Open Accessibility Settings") }
         AppSelection(installed, config.apps) { prefs.select(it) }
     }
     ExpandablePanel("Appearance", Mark.Appearance) {
@@ -154,11 +157,6 @@ internal fun SettingsScreen(
         JourneyOrigin(config)
         PrivacyControls()
     }
-    if (showDisclosure) TrackingDisclosure({
-        showDisclosure = false
-        prefs.consentToTracking(true)
-        accessibility()
-    }, { showDisclosure = false })
 }
 
 @Composable

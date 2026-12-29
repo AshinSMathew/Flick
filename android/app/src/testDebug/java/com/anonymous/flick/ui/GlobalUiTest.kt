@@ -72,6 +72,7 @@ class GlobalUiTest {
     @Test fun disclosureRequiresAnExplicitChoice() {
         var consent: Boolean? = null
         compose.setContent { MaterialTheme { TrackingDisclosure({ consent = true }, { consent = false }) } }
+        compose.onNodeWithText("It never reads messages or on-screen text.", substring = true).assertExists()
         assertNull(consent)
         compose.onNodeWithText("Not Now").performClick()
         assertEquals(false, consent)

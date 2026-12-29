@@ -101,6 +101,7 @@ class JourneyUiTest {
         val label = "Your location"
         compose.onNodeWithText("Find nearby city").assertDoesNotExist()
         compose.onNodeWithText(label).performClick()
+        compose.onNodeWithText("Search online for a city", substring = true).assertDoesNotExist()
         choose(label,"Kumasi")
         compose.runOnIdle { assertEquals("Kumasi",saved?.name) }
         compose.onNodeWithTag("journey-"+label).assertTextContains("Kumasi",substring=true)

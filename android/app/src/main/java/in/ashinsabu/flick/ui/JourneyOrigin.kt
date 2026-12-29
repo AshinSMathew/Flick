@@ -102,7 +102,6 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
             OutlinedTextField(
                 value = query, onValueChange = { query = it.take(90) },
                 label = { Text(label) },
-                supportingText = { Text("Search online for a city, town or village.") },
                 placeholder = { Text("Search cities", style = meterType.bodySmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = {

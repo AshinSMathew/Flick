@@ -85,7 +85,10 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
           CODE: ${{ steps.version.outputs.code }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
         run: |
+          printf '\nADMOB_APP_ID=%s\nADMOB_BANNER_ID=%s\n' "$ADMOB_APP_ID" "$ADMOB_BANNER_ID" >> local.properties
           bash ./gradlew --no-daemon -PreleaseVersion="$VERSION" -PreleaseCode="$CODE" \
             :app:testReleaseUnitTest :app:assembleRelease
 

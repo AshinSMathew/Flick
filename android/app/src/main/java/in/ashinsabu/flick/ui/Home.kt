@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,12 +32,12 @@ import java.time.LocalDate
 @Composable
 internal fun Home(
     installed: Set<String>, today: LocalDate, rows: List<DailyScrollStats>, live: List<DailyScrollStats>, prefs: Settings,
-    enabled: Boolean, status: TrackingStatus, preferences: Preferences, openSettings: () -> Unit,
+    enabled: Boolean, status: TrackingStatus, preferences: Preferences,
+    editingLimit: Boolean, onEditingLimitChange: (Boolean) -> Unit, openSettings: () -> Unit,
 ) {
     val data = remember(today, rows, live, prefs.dailyLimitMetres) {
         dashboardData(today, rows, live, prefs.dailyLimitMetres)
     }
-    var editing by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.app_name), Modifier.weight(1f), style = meterType.headlineLarge)
         Image(painterResource(R.mipmap.ic_launcher_round), null, Modifier.size(48.dp))
@@ -46,7 +45,7 @@ internal fun Home(
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        DistanceDial(data) { editing = true }
+        DistanceDial(data) { onEditingLimitChange(true) }
         val ready = status.connected && prefs.accessibilityConsent == true && prefs.tracking && prefs.apps.isNotEmpty()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (ready && !prefs.paused) MaterialTheme.colorScheme.secondary
@@ -64,7 +63,7 @@ internal fun Home(
         Summary(data)
     }
     ScrollJourney(prefs.journeyRoute)
-    if (editing) LimitDialog(prefs, preferences, installed) { editing = false }
+    if (editingLimit) LimitDialog(prefs, preferences, installed) { onEditingLimitChange(false) }
 }
 
 @Composable

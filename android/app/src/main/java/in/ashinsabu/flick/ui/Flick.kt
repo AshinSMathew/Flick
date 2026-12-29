@@ -65,7 +65,11 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
         else -> isSystemInDarkTheme()
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val needsStats = config?.onboarding == true && config.username.isNotEmpty() && tab in 0..1
+    var editingLimit by rememberSaveable { mutableStateOf(false) }
+    var settingsDisclosure by rememberSaveable { mutableStateOf(false) }
+    val adConsent = remember { AdConsent() }
+    val showNavigation = config?.onboarding == true && config.username.isNotEmpty()
+    val needsStats = showNavigation && tab in 0..1
     val lifetime = if (needsStats) app.stats.lifetime.collectAsStateWithLifecycle().value else null
     val focus by app.journeyFocus.collectAsStateWithLifecycle()
     LaunchedEffect(focus) { if (focus != null) tab = 0 }
@@ -90,39 +94,60 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
         shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp))) {
         CompositionLocalProvider(LocalCatalog provides catalog) {
-            if (config?.onboarding == true && config.accessibilityConsent == null) {
+            val disclosureRequired = config?.onboarding == true && config.accessibilityConsent == null
+            val showDisclosure = disclosureRequired || (tab == 4 && settingsDisclosure)
+            if (showDisclosure) {
                 TrackingDisclosure({
+                    val openSettings = settingsDisclosure || !enabled
+                    settingsDisclosure = false
                     app.preferences.consentToTracking(true)
-                    if (!enabled) openAccessibility()
-                }, { app.preferences.consentToTracking(false) })
+                    if (openSettings) openAccessibility()
+                }, {
+                    settingsDisclosure = false
+                    if (disclosureRequired) app.preferences.consentToTracking(false)
+                })
             }
+            val waitingStats = needsStats && lifetime == null
+            val loading = config == null || loaded == null || waitingStats
+            val showBanner = navigationBannerEligible(
+                tab = tab,
+                setupComplete = showNavigation && !config?.journeyRoute.isNullOrEmpty(),
+                disclosureResolved = !showDisclosure,
+                dashboardReady = !loading && globalWeek == null,
+                editingLimit = editingLimit,
+            )
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
-                    if (config?.onboarding == true && config.username.isNotEmpty()) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                            tabs.forEachIndexed { index, (title, icon) ->
-                                NavigationBarItem(
-                                    selected = index == tab, onClick = { result = null; tab = index },
-                                    icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = Color.Transparent,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                    label = { Text(title) },
-                                )
+                    if (showNavigation) {
+                        Surface(color = MaterialTheme.colorScheme.surface) {
+                            Column(Modifier.windowInsetsPadding(NavigationBarDefaults.windowInsets)) {
+                                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp,
+                                    windowInsets = WindowInsets(0)) {
+                                    tabs.forEachIndexed { index, (title, icon) ->
+                                        NavigationBarItem(
+                                            selected = index == tab, onClick = { result = null; tab = index },
+                                            icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = Color.Transparent,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            ),
+                                            label = { Text(title) },
+                                        )
+                                    }
+                                }
+                                if (showBanner) NavigationBanner(adConsent)
                             }
                         }
                     }
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-                    val waitingStats = needsStats && lifetime == null
                     StartupContent(
-                        loading = config == null || loaded == null || waitingStats,
+                        loading = loading,
                         failed = catalogError || (config == null && prefsError) || (waitingStats && storageError),
                         retry = {
                             retry++
@@ -142,13 +167,19 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
                                         if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
                                         when (tab) {
-                                            0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences) { tab = 4 }
+                                            0 -> Home(installed, today, rows, live, config, enabled, connected, app.preferences,
+                                                editingLimit, { editingLimit = it }) { tab = 4 }
                                             1 -> {
                                                 val baselines by app.stats.dayBaselines.collectAsStateWithLifecycle()
                                                 lifetime?.let { History(today, rows, live, baselines, it) }
                                             }
                                             2 -> CirclePage(app.circle, today, config.username)
-                                            4 -> SettingsScreen(config, enabled, connected, app.preferences, installed, openAccessibility)
+                                            4 -> {
+                                                SettingsScreen(config, enabled, connected, app.preferences, installed) {
+                                                    settingsDisclosure = true
+                                                }
+                                                AdPrivacyOptions(adConsent)
+                                            }
                                         }
                                     }
                                 }

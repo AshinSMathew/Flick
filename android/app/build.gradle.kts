@@ -12,6 +12,20 @@ val localProperties = Properties().apply {
     if (file.isFile) file.inputStream().use { load(it) }
 }
 
+val adMobAppId = localProperties.getProperty("ADMOB_APP_ID").orEmpty().trim()
+val adMobBannerId = localProperties.getProperty("ADMOB_BANNER_ID").orEmpty().trim()
+
+val validateReleaseAds by tasks.registering {
+    doLast {
+        require(adMobAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}")) &&
+            adMobBannerId.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) &&
+            adMobAppId.substringBefore('~') == adMobBannerId.substringBefore('/')) {
+            "Set matching ADMOB_APP_ID and ADMOB_BANNER_ID in android/local.properties for release builds."
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(validateReleaseAds) }
+
 android {
     namespace = "in.ashinsabu.flick"
     compileSdk = 36
@@ -21,8 +35,8 @@ android {
         applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 19
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.5")
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 20
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.6")
         val photon = (localProperties.getProperty("FLICK_PHOTON_URL")
             ?: providers.gradleProperty("FLICK_PHOTON_URL").orNull
             ?: "https://photon.komoot.io").trim().trimEnd('/')
@@ -49,6 +63,8 @@ android {
     }
     buildTypes.getByName("debug") {
         applicationIdSuffix = ".debug"
+        manifestPlaceholders["adMobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+        buildConfigField("String", "BANNER_AD_UNIT_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
     }
     val releaseKey = signingConfigs.create("privateRelease") {
         storeFile = System.getenv("SCROLL_STORE_FILE")?.let { file(it) }
@@ -59,6 +75,8 @@ android {
     }
     buildTypes.getByName("release") {
         isDebuggable = false
+        manifestPlaceholders["adMobAppId"] = adMobAppId
+        buildConfigField("String", "BANNER_AD_UNIT_ID", "\"$adMobBannerId\"")
         isMinifyEnabled = true
         isShrinkResources = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -87,6 +105,11 @@ kotlin {
 }
 
 dependencies {
+    // The full SDK contains Kotlin 2.4 metadata incompatible with Flick's Kotlin 2.0 compiler.
+    val adsVersion = "25.6.0"
+    implementation("com.google.android.gms:play-services-ads-api:$adsVersion")
+    runtimeOnly("com.google.android.gms:play-services-ads:$adsVersion")
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
     implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
