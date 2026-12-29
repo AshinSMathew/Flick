@@ -22,8 +22,28 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "w320dp-h640dp")
 class JourneyUiTest {
     @get:Rule val compose = createComposeRule()
-    private val index by lazy { PlaceIndex(ApplicationProvider.getApplicationContext<Application>()) }
-    @After fun close() = index.close()
+    private fun feature(name: String, code: String, lat: Double, lon: Double) =
+        """{"properties":{"name":"$name","type":"city","osm_value":"city","countrycode":"$code"},
+            "geometry":{"type":"Point","coordinates":[$lon,$lat]}}"""
+
+    private val index = PlaceIndex { path ->
+        val rows = when {
+            path.startsWith("/reverse/") -> {
+                val lat = path.substringAfter("lat=").substringBefore("&").toDouble()
+                val lon = path.substringAfter("lon=").substringBefore("&").toDouble()
+                listOf(feature("Near","IN",lat,lon),feature("North","IN",lat+.14,lon),
+                    feature("South","IN",lat-.14,lon))
+            }
+            "Buenos+Aires" in path -> listOf(feature("Buenos Aires","ar",-34.61315,-58.37723))
+            "London" in path -> listOf(feature("London","GB",51.5,-.12),feature("London","CA",42.98,-81.2))
+            "Tokyo" in path -> listOf(feature("Tokyo","JP",35.68,139.69))
+            "Kollam" in path -> listOf(feature("Kollam","IN",8.89,76.59))
+            "Kumasi" in path -> listOf(feature("Kumasi","GH",6.69,-1.62))
+            "Accra" in path -> listOf(feature("Accra","GH",5.6,-.18))
+            else -> emptyList()
+        }
+        """{"features":[${rows.joinToString()}]}"""
+    }
 
     @Test fun buenosAiresOnboardingRecoversBeforeNetworkAccess() = runBlocking {
         val city = index.search("Buenos Aires, Argentina").first()
@@ -49,29 +69,16 @@ class JourneyUiTest {
     }
 
     @Test fun worldSearch() = runBlocking {
-        for ((query, name) in listOf(
-            "New Delhi, India" to "New Delhi", "Kollam, India" to "Kollam", "Dubai, UAE" to "Dubai",
-            "London, United Kingdom" to "London", "New York, USA" to "New York City",
-            "Tokyo, Japan" to "Tokyo", "Sydney, Australia" to "Sydney", "Toronto, Canada" to "Toronto",
-            "Cape Town, South Africa" to "Cape Town", "Sao Paulo, Brazil" to "São Paulo",
-            "Reykjavik, Iceland" to "Reykjavík", "Singapore" to "Singapore",
-            "Seoul, South Korea" to "Seoul", "Auckland, New Zealand" to "Auckland",
-            "BANGALORE" to "Bengaluru", "Bengaluru" to "Bengaluru", "Londno" to "London",
-            "Kumasi, Ghana" to "Kumasi", "Dunedin, Otago" to "Dunedin", "東京" to "Tokyo"
-        )) {
-            val cities = index.search(query)
-            assertTrue(query + ": " + cities.map { it.name },cities.any { it.name == name })
-            assertTrue(cities.size <= 7)
-        }
-        assertEquals("London",index.search("UK").first().name)
-        assertEquals("New Delhi",index.search("India").first().name)
-        assertEquals("Canada",index.search("London, Canada").first().country)
-        val london = index.search("Lon")
-        assertTrue(london.any { it.name == "London" && it.region=="Ontario" })
-        assertTrue(london.any { it.name == "London" && it.country=="United Kingdom" })
+        assertEquals(listOf("GB","CA"),index.search("London").map { it.countryCode })
+        assertEquals(Point(-34.61315,-58.37723), index.search("Buenos Aires, Argentina").first().at)
         assertTrue(index.search("   ").isEmpty())
         assertTrue(index.search("q").isEmpty())
         assertTrue(index.search("zzzznnnyyzqq").isEmpty())
+        val invalid = listOf(feature("Bad","IN",91.0,0.0),feature("Missing","",1.0,1.0),
+            feature("Address","GB",1.0,1.0).replace("city","house"))
+        assertTrue(photonPlaces("""{"features":[${invalid.joinToString()}]}""").isEmpty())
+        val offline = PlaceIndex { throw java.io.IOException() }
+        assertTrue(runCatching { offline.search("London") }.exceptionOrNull() is java.io.IOException)
     }
 
     private fun choose(label: String, city: String) {
@@ -133,17 +140,17 @@ class JourneyUiTest {
     }
 
     @Test fun worldRoutesArePersistentAndIndependentOfBatching() = runBlocking {
-        for (name in listOf("Kollam, India","London, UK","Cape Town","Toronto","Sao Paulo, Brazil","Sydney, Australia","Suva, Fiji")) {
+        for (name in listOf("Kollam, India","London, UK","Tokyo","Buenos Aires, Argentina")) {
             val start=index.search(name).first()
-            assertTrue(index.nearby(start.at, 5.0).any { it.at == start.at })
+            assertTrue(index.nearby(start.at, 5.0).any { it.at.distance(start.at) < KM })
             val base=Route(start,42)
             val first=base.candidates(index)
             assertTrue(first.isNotEmpty())
             assertEquals(first,Route.decode(base.encode())!!.candidates(index))
             assertFalse(start in first)
-            assertTrue(first.all { it.continent.isNotBlank() })
+            assertTrue(first.all { it.countryCode.isNotBlank() })
         }
-        assertTrue(index.nearby(Point(0.0,-140.0), 35.0).isEmpty())
+        assertTrue(PlaceIndex { """{"features":[]}""" }.nearby(Point(0.0,-140.0),35.0).isEmpty())
     }
 
     @Test fun noPermissionStillWorksOffline() = runBlocking {

@@ -160,9 +160,8 @@ class Preferences(private val context: Context, private val scope: CoroutineScop
         it[route] = routeValue
     }
 
-    fun saveProfile(name: String, code: String) = edit {
+    fun saveProfile(name: String) = edit {
         it[username] = name.trim()
-        it[countryCode] = code
     }
 
     fun markSent(sent: List<LimitAlert>) = edit {

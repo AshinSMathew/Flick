@@ -23,6 +23,11 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 19
         versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.5")
+        val photon = (localProperties.getProperty("FLICK_PHOTON_URL")
+            ?: providers.gradleProperty("FLICK_PHOTON_URL").orNull
+            ?: "https://photon.komoot.io").trim().trimEnd('/')
+        require(photon.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._-]+)*")))
+        buildConfigField("String", "FLICK_PHOTON_URL", "\"$photon\"")
         val router = (localProperties.getProperty("FLICK_OSRM_URL")
             ?: providers.gradleProperty("FLICK_OSRM_URL").orNull).orEmpty().trim().trimEnd('/')
         require(router.isEmpty() || router.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9._-]+)*")))

@@ -50,7 +50,7 @@ internal fun NameSetup(prefs: Preferences, config: Settings, places: PlaceIndex)
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
         OutlinedTextField(name, { name = it.take(24) }, Modifier.fillMaxWidth(),
             label = { Text("Your name") }, singleLine = true,
-            supportingText = { Text("2?24 letters, numbers, dots, dashes or underscores") })
+            supportingText = { Text("2\u201324 letters, numbers, dots, dashes or underscores") })
         StartingCityPicker(places, selected) { city -> selected = city; true }
         Button(enabled = name.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}")) && selected != null,
             onClick = {
@@ -151,10 +151,8 @@ internal fun SettingsScreen(
     }
     ExpandablePanel("Profile", Mark.Friends) {
         ProfileEditor(config, prefs)
-        PrivacyControls()
-    }
-    ExpandablePanel("Location", Mark.World) {
         JourneyOrigin(config)
+        PrivacyControls()
     }
     if (showDisclosure) TrackingDisclosure({
         showDisclosure = false
@@ -173,9 +171,9 @@ private fun ProfileEditor(config: Settings, prefs: Preferences) {
         label = { Text("Username") })
     val changed = draft.trim() != config.username
     if (changed && member != null) CommunityTerms(agreed) { agreed = it }
-    Button(onClick = { prefs.saveProfile(draft, config.countryCode); agreed = false },
+    Button(onClick = { prefs.saveProfile(draft); agreed = false },
         enabled = changed && (member == null || agreed) && draft.trim().matches(Regex("[A-Za-z0-9_.-]{2,24}"))) {
-        Text("Save")
+        Text("Save name")
     }
 }
 

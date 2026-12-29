@@ -56,7 +56,8 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
     LaunchedEffect(expanded) {
         if (expanded) requester.requestFocus() else query = ""
     }
-    LaunchedEffect(expanded,term,index) {
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(expanded,term,index,retry) {
         loading = false
         failed = false
         if (!searching) {
@@ -65,7 +66,9 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
             results = null
             return@LaunchedEffect
         }
-        delay(150)
+        results = null
+        ready = ""
+        delay(450)
         val skeleton = launch {
             delay(180)
             if (results == null) loading = true
@@ -99,6 +102,7 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
             OutlinedTextField(
                 value = query, onValueChange = { query = it.take(90) },
                 label = { Text(label) },
+                supportingText = { Text("Search online for a city, town or village.") },
                 placeholder = { Text("Search cities", style = meterType.bodySmall,
                     maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 trailingIcon = {
@@ -127,7 +131,10 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
                 val rows = results.orEmpty()
                 when {
                     loading -> SearchSkeleton()
-                    failed -> Box(Modifier.padding(16.dp)) { Body("Place search unavailable. Try again.") }
+                    failed -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Check your connection.", Modifier.weight(1f))
+                        TextButton({ retry++ }) { Text("Retry") }
+                    }
                     rows.isEmpty() -> Box(Modifier.padding(16.dp)) { Body("No matching places found") }
                     else -> {
                         val alpha by animateFloatAsState(if (ready == term) 1f else .55f,
@@ -219,14 +226,14 @@ internal fun JourneyOrigin(config: `in`.ashinsabu.flick.data.Settings) {
     pending?.let { place ->
         AlertDialog(onDismissRequest = { pending = null },
             title = { Text("Start in ${place.name}?") },
-            text = { Body("This replaces your route and discoveries. Your lifetime distance stays the same.") },
+            text = { Body("Your journey will restart here using your lifetime distance. Your scrolling statistics stay the same.") },
             confirmButton = { TextButton({
                 pending = null
                 scope.launch {
                     if (!app.preferences.saveJourney(place.encode(),expected=raw))
                         message = "Couldn’t change the starting place. Try again."
                 }
-            }) { Text("Change start") } },
+            }) { Text("Change location") } },
             dismissButton = { TextButton({ pending=null }) { Text("Cancel") } })
     }
     if (message.isNotBlank()) Body(message)

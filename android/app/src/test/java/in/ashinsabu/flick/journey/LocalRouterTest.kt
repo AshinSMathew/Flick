@@ -1,7 +1,6 @@
 package `in`.ashinsabu.flick.journey
 
 import android.app.Application
-import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -49,14 +48,14 @@ class LocalRouterTest {
     @Test fun liveRoadDataCoversRepresentativeContinents() = runBlocking {
         if (System.getenv("FLICK_TEST_LIVE") != "1") return@runBlocking
         val tiles = RoadTiles()
-        PlaceIndex(ApplicationProvider.getApplicationContext<Application>()).use { index ->
-            for ((query,continent) in listOf(
-                "Kollam, India" to "Asia", "London, UK" to "Europe",
-                "Cape Town, South Africa" to "Africa", "Toronto, Canada" to "North America",
-                "Sao Paulo, Brazil" to "South America", "Sydney, Australia" to "Oceania"
+        PlaceIndex().let { index ->
+            for ((query,code) in listOf(
+                "Kollam, India" to "IN", "London, UK" to "GB",
+                "Cape Town, South Africa" to "ZA", "Toronto, Canada" to "CA",
+                "Sao Paulo, Brazil" to "BR", "Sydney, Australia" to "AU"
             )) {
                 val origin = index.search(query).first()
-                assertEquals(continent,origin.continent)
+                assertEquals(code,origin.countryCode)
                 val start = Route(origin,42)
                 val leg = requireNotNull(LocalRouter(tiles::load).fetch(start,start.candidates(index).first())) {
                     "No connected road from " + query
@@ -74,11 +73,11 @@ class LocalRouterTest {
     @Test fun existingDistanceOnRealRoads() = runBlocking {
         val live = System.getenv("FLICK_TEST_LIVE") == "1"
         val tiles = if (live) RoadTiles() else fixture()
-        PlaceIndex(ApplicationProvider.getApplicationContext<Application>()).use { index ->
-            val start = index.search("Kottarakara, India").first()
+        (if (live) PlaceIndex() else PlaceIndex { """{"features":[]}""" }).let { index ->
+            val start = City("Kottarakara","India","Kerala","Asia",Point(9.00359,76.77383),0)
             val path = Route(start,42)
             val router = LocalRouter(tiles::load)
-            val goal = path.candidates(index).first()
+            val goal = City("Kollam","India","Kerala","Asia",Point(8.89,76.59),0)
             val leg = requireNotNull(router.fetch(path,goal))
             val total = 407_680_000L
             val log = Journal(path,emptyList()).append(leg,index,total)

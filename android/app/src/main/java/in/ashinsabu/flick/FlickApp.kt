@@ -41,7 +41,7 @@ class FlickApp : Application() {
     internal val roadRetry = MutableStateFlow(0L)
     internal val roadRetryPending = MutableStateFlow(false)
     internal val journeyFocus = MutableStateFlow<String?>(null)
-    internal val places by lazy { PlaceIndex(this) }
+    internal val places by lazy { PlaceIndex() }
     internal val global by lazy { GlobalBoard(this) }
     internal val circle by lazy { FriendCircle(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,6 +67,10 @@ class FlickApp : Application() {
     override fun onCreate() {
         super.onCreate()
         scheduleUploads()
+        scope.launch(Dispatchers.IO) {
+            // Remove only the obsolete extracted indexes on upgrade.
+            for (version in 3..4) java.io.File(cacheDir, "journey-places-v$version.db").delete()
+        }
         try {
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
                 UploadConnectivity {

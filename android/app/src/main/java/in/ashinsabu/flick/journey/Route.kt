@@ -175,12 +175,9 @@ internal fun Route.candidates(index: PlaceIndex): List<City> {
     val direction = if (legs.isEmpty()) null else progress((length - 5*KM).coerceAtLeast(0)).position.bearing(end)
     val visited = stops.mapTo(hashSetOf()) { it.id }
     val random = java.util.Random(seed xor (stops.size * -7046029254386353131L))
-    val pool = linkedSetOf<City>()
-    for (radius in listOf(target*1.8, target*4, 650.0)) {
-        pool.addAll(index.nearby(end,radius))
-        if (pool.size >= 16) break
-    }
-    return pool.filter { it.id !in visited && end.distance(it.at) > target*.25*KM }
+    val pool = index.nearby(end, target*1.8, destinations = true)
+        .filter { it.id !in visited }
+    return pool.filter { end.distance(it.at) > target*.25*KM }.ifEmpty { pool }
         .sortedByWithSeed { city ->
             val turn = direction?.let { 1-cos(end.bearing(city.at)-it) } ?: 0.0
             val scale = abs(ln(end.distance(city.at)/(target*KM)))

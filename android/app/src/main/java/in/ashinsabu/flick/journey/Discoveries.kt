@@ -3,6 +3,10 @@ package `in`.ashinsabu.flick.journey
 import kotlin.math.*
 
 internal val City.category get() = when {
+    kind == "city" -> "City"
+    kind == "town" -> "Town"
+    kind == "village" || kind == "hamlet" -> "Village"
+    kind == "suburb" || kind == "neighbourhood" -> "Neighbourhood"
     kind == "N" -> "Neighbourhood"
     kind == "L" || population == 0 && !capital -> "Locality"
     capital -> "Capital"
@@ -12,7 +16,7 @@ internal val City.category get() = when {
     else -> "Village"
 }
 
-// Proximity hints only. GeoNames supplies points, not municipal polygons.
+// Proximity uses place centres, not municipal polygons.
 internal val City.radius get() = when (category) {
     "Neighbourhood", "Village", "Locality" -> 450_000_000L
     "Town", "Municipality" -> KM
