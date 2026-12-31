@@ -1,11 +1,7 @@
 package `in`.ashinsabu.flick
 
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.work.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,6 +119,7 @@ internal class GlobalBoard(private val app: FlickApp) {
     }
 
     private fun stopAlerts() {
+        prefs.edit().remove("rankWeek").remove("rank").apply()
         work.cancelAllWorkByTag(ALERT)
         manager.activeNotifications.filter { it.tag == ALERT }.forEach { manager.cancel(ALERT, it.id) }
     }
@@ -187,7 +184,14 @@ internal class GlobalBoard(private val app: FlickApp) {
     }
 
     private fun queueResult(week: LocalDate) {
-        val delay = Duration.between(Instant.now(), week.cutoff()).toMillis().coerceAtLeast(0)
+        val now = ZonedDateTime.now()
+        val ready = maxOf(now.toInstant(), week.cutoff()).atZone(now.zone)
+        val due = when (ready.hour) {
+            in 0..7 -> ready.toLocalDate().atTime(10, 0).atZone(now.zone)
+            in 22..23 -> ready.toLocalDate().plusDays(1).atTime(10, 0).atZone(now.zone)
+            else -> ready
+        }
+        val delay = Duration.between(now, due).toMillis()
         val request = OneTimeWorkRequestBuilder<WinnerWorker>()
             .setInputData(workDataOf("account" to GLOBAL, "week" to week.toString()))
             .setInitialDelay(delay, TimeUnit.MILLISECONDS).addTag(ALERT)
@@ -219,6 +223,17 @@ internal class GlobalBoard(private val app: FlickApp) {
         }
     }
 
+    suspend fun changedRank(): Long? = lock.withLock {
+        if (profile.value == null || !configured || removing.value) return@withLock null
+        val week = utcWeek()
+        val page = globalPage(client().global("read", JSONObject().put("target_week", week.toString())), 0)
+        if (page.pending || page.week != week || page.final) return@withLock null
+        val rank = page.mine?.rank ?: 0L
+        val previous = if (prefs.getString("rankWeek", null) == week.toString()) prefs.getLong("rank",0) else 0
+        prefs.edit().putLong("rank",rank).putString("rankWeek",week.toString()).apply()
+        rank.takeIf { meaningfulRank(previous, rank) }
+    }
+
     suspend fun announce(rawWeek: String) = withContext(Dispatchers.IO) {
         lock.withLock {
             val week = LocalDate.parse(rawWeek)
@@ -239,23 +254,14 @@ internal class GlobalBoard(private val app: FlickApp) {
 }
 
 // Persist a delivery receipt before posting. A restart cannot replay an alert.
-internal fun postGlobalResult(app: Context, prefs: android.content.SharedPreferences, week: LocalDate, rank: Long?) {
+internal fun postGlobalResult(app: Context, prefs: android.content.SharedPreferences, week: LocalDate, rank: Long?,
+                              now: ZonedDateTime = ZonedDateTime.now()) {
     val rawWeek = week.toString()
     if (rank == null || rank < 1 || !prefs.contains("next") ||
-        rawWeek <= prefs.getString("notified", "")!! || Instant.now() < week.cutoff()) return
-    val manager = app.getSystemService(NotificationManager::class.java)
-    manager.createNotificationChannel(NotificationChannel(ALERT, "Global weekly results", NotificationManager.IMPORTANCE_DEFAULT))
-    if (manager.areNotificationsEnabled() && manager.getNotificationChannel(ALERT)?.importance != NotificationManager.IMPORTANCE_NONE) {
-        val id = week.toEpochDay().toInt()
-        val open = PendingIntent.getActivity(app, id, Intent(app, MainActivity::class.java)
-            .putExtra(RESULT_WEEK, rawWeek).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val message = "You finished #$rank worldwide on the Global Leaderboard this week."
-        val notification = Notification.Builder(app, ALERT).setSmallIcon(R.drawable.ic_notification_flick)
-            .setContentTitle("Your thumb has a report card. 👀").setContentText(message)
-            .setStyle(Notification.BigTextStyle().bigText(message)).setOnlyAlertOnce(true)
-            .setAutoCancel(true).setContentIntent(open).build()
-        check(prefs.edit().putString("notified", rawWeek).commit())
-        try { manager.notify(ALERT, id, notification) } catch (_: SecurityException) { /* permission revoked */ }
-    } else check(prefs.edit().putString("notified", rawWeek).commit())
+        rawWeek <= prefs.getString("notified", "")!! || now.toInstant() < week.cutoff()) return
+    check(prefs.edit().putString("notified", rawWeek).commit())
+    if (now.toInstant() >= week.cutoff().plusSeconds(86400)) return
+    val notices = (app as? FlickApp)?.notices ?: NotificationCoordinator(app)
+    if (notices.history.getString("included", null) == rawWeek) return
+    notices.post(Notice.Global, Copy("Your global result", "You finished #$rank worldwide last week."), rawWeek, now)
 }

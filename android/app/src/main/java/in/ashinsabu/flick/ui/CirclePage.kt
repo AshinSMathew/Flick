@@ -32,7 +32,7 @@ private fun Exception.circleMessage(): String {
 }
 
 @Composable
-internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String) {
+internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String, focusKey: String = "") {
     if (!circle.configured) {
         Body("This build needs Supabase for circles.")
         return
@@ -42,7 +42,7 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
     val joined by circle.joined.collectAsStateWithLifecycle()
     var form by rememberSaveable { mutableStateOf("") }
     var input by rememberSaveable { mutableStateOf("") }
-    var latest by rememberSaveable { mutableStateOf("") }
+    var latest by rememberSaveable { mutableStateOf(focusKey) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

@@ -1,14 +1,7 @@
 package `in`.ashinsabu.flick
 
-import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
-import android.os.Build
 import `in`.ashinsabu.flick.journey.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +14,10 @@ import kotlinx.coroutines.Job
 
 internal const val JOURNEY_FOCUS = "journey_discovery"
 private const val CHANNEL = "journey_arrivals"
+
+// A radius match is useful on the map, but is not evidence of arrival.
+internal fun Discovery.arrived(total: Long) = status == "pending" && distance <= total && !near &&
+    city.kind != "hamlet" && city.category in setOf("City", "Capital", "Town", "Municipality", "Village")
 
 internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
     val manager = getSystemService(NotificationManager::class.java)
@@ -43,6 +40,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
         return true
     }
     var baseline = Long.MAX_VALUE
+    var highWater = -1L
     var retryAt = 0L
     var skip = 0
     var backoff = 30000L
@@ -64,6 +62,7 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                     if (start != previous) {
                         roadRetryPending.value = false
                         if (previous != null) manager.cancel(CHANNEL,1)
+                        if (previous != null) notices.cancel(Notice.Journey)
                         wake?.cancel()
                         previous = start
                         baseline = total
@@ -85,6 +84,14 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 }
                 val log = roadJournal.value ?: return@collect
                 val path = log.route
+                val crossed = milestone(highWater, total)
+                highWater = maxOf(highWater, total)
+                if (crossed != null && crossed > baseline && crossed > notices.history.getLong("milestone",0)) {
+                    notices.history.edit().putLong("milestone",crossed).apply()
+                    val title = if (crossed == 42_195_000_000L) "A marathon of scrolling" else "Look how far you've travelled"
+                    notices.post(Notice.Journey, Copy(title,
+                        "Your lifetime scrolling distance reached ${formatDistance(crossed)}."), "distance")
+                }
                 if (total < log.due) {
                     val ahead = if (router == null) 450_000_000L else 5*KM
                     if (path.length-total > ahead ||
@@ -114,37 +121,22 @@ internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
                 val advanced = if (log.due > baseline) log else log.copy(entries=log.entries.map {
                     if (it.status == "pending" && it.distance <= baseline) it.copy(status="historical") else it
                 })
-                val allowed = config.journeyAlerts && manager.areNotificationsEnabled() &&
-                    manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE &&
-                    (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                        == PackageManager.PERMISSION_GRANTED)
+                val reached = advanced.entries.filter { it.arrived(total) }
+                val allowed = reached.isNotEmpty() && notices.eligible(Notice.Journey, java.time.ZonedDateTime.now())
                 val (updated,batch) = advanced.reserve(total,System.currentTimeMillis(),
                     LocalDate.now().toString(),allowed,config.journeyLimit)
                 if (updated === log) return@collect
                 // Reserve before posting. A process death can silence one alert but cannot replay it.
                 if (!store(updated,raw) || batch.isEmpty()) return@collect
                 val encoded = requireNotNull(pendingWrite).first
-                val event = batch.maxWith(compareBy<Discovery> { !it.near }.thenBy { it.city.population })
-                val posted = try {
-                    val open = PendingIntent.getActivity(this@monitorJourney,702,
-                        Intent(this@monitorJourney,MainActivity::class.java).putExtra(JOURNEY_FOCUS,event.key)
-                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                    val action = if (event.near) "passed near" else "virtually reached"
-                    val extra = if (batch.size > 1) " · ${batch.size} places" else ""
-                    val logo = BitmapFactory.decodeResource(resources,R.mipmap.ic_launcher,
-                        BitmapFactory.Options().apply { inSampleSize = 8 })
-                    val notice = Notification.Builder(this@monitorJourney,CHANNEL)
-                        .setSmallIcon(R.drawable.ic_notification_flick).setLargeIcon(logo)
-                        .setContentTitle(if (event.near) "Look where your feed took you." else "No tickets required.")
-                        .setContentText("At ${formatDistance(event.distance)}, your thumb $action ${event.city.name}.$extra")
-                        .setContentIntent(open).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
-                    manager.notify(CHANNEL,1,notice)
-                    "posted"
-                } catch (_: SecurityException) { "blocked" }
+                val event = reached.maxWith(compareBy<Discovery> { it.city.category != "Village" }
+                    .thenBy { it.city.population })
+                val posted = if (notices.post(Notice.Journey, Copy("Welcome to ${event.city.name}",
+                    "Your virtual Scroll Journey reached ${event.city.name} at ${formatDistance(event.distance)}."),
+                    event.key)) "posted" else "silent"
                 val keys = batch.mapTo(hashSetOf()) { it.key }
                 val final = updated.copy(entries=updated.entries.map {
-                    if (it.key in keys) it.copy(status=posted) else it
+                    if (it.key == event.key) it.copy(status=posted) else if (it.key in keys) it.copy(status="silent") else it
                 })
                 store(final,encoded)
             } catch (e: CancellationException) { throw e }

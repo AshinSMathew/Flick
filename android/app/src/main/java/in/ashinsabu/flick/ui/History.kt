@@ -38,14 +38,14 @@ private val palette = listOf(Color(0xFF447CFF), Color(0xFF22B8CB), Color(0xFF4BC
 
 @Composable
 internal fun History(today: LocalDate, rows: List<DailyScrollStats>, live: List<DailyScrollStats>,
-                     baselines: Map<LocalDate, Long>, lifetime: Long) {
+                     baselines: Map<LocalDate, Long>, lifetime: Long, previousWeek: Boolean = false) {
     val c = MaterialTheme.colorScheme
     val weeks = remember(today, rows, live, baselines) {
         (0..2).map { dashboardData(today, rows, live, 0, it, baselines) }
             // A zero baseline records an app launch, not a past week of scrolling.
             .filterIndexed { offset, week -> offset == 0 || week.weeklyDistance > 0 }
     }
-    var page by rememberSaveable(today.weekStart().toString()) { mutableIntStateOf(0) }
+    var page by rememberSaveable(today.weekStart().toString()) { mutableIntStateOf(if (previousWeek) 1 else 0) }
     val position = page.coerceIn(weeks.indices)
     val data = weeks[position]
     val week = data.week

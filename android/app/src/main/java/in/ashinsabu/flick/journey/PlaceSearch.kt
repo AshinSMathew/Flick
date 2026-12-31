@@ -3,6 +3,7 @@ package `in`.ashinsabu.flick.journey
 import `in`.ashinsabu.flick.BuildConfig
 import `in`.ashinsabu.flick.country
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -70,6 +71,7 @@ private val settlements = listOf("city","town","village","hamlet","suburb","neig
 
 // Search results are never written to disk. Only the chosen origin and route journal persist.
 internal class PlaceIndex(private val read: (String) -> String = ::requestPlaces) {
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val searchIO = Dispatchers.IO.limitedParallelism(2)
     suspend fun search(query: String): List<City> {
         val term = query.trim()

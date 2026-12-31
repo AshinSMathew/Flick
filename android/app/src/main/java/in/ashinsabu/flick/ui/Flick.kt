@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import `in`.ashinsabu.flick.FlickApp
+import `in`.ashinsabu.flick.*
 import `in`.ashinsabu.flick.data.ThemeChoice
 import kotlinx.coroutines.flow.StateFlow
 
@@ -44,7 +44,8 @@ private val lightColors = lightColorScheme(
 
 @Composable
 fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
-          consumed: () -> Unit, openAccessibility: () -> Unit) {
+          consumed: () -> Unit, destination: android.content.Intent? = null,
+          handled: () -> Unit = {}, openAccessibility: () -> Unit) {
     val settings by app.preferences.state.collectAsStateWithLifecycle()
     val prefsError by app.preferences.error.collectAsStateWithLifecycle()
     val storageError by app.stats.error.collectAsStateWithLifecycle()
@@ -74,6 +75,25 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
     val focus by app.journeyFocus.collectAsStateWithLifecycle()
     LaunchedEffect(focus) { if (focus != null) tab = 0 }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
+    var circleKey by rememberSaveable { mutableStateOf("") }
+    var previousWeek by rememberSaveable { mutableStateOf(false) }
+    var navigation by rememberSaveable { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(tab) {
+        app.notices.visibleTab = tab
+        onPauseOrDispose { app.notices.visibleTab = null }
+    }
+    LaunchedEffect(destination) {
+        val intent = destination ?: return@LaunchedEffect
+        val page = intent.getIntExtra(DESTINATION, -1)
+        if (page in 0..3) {
+            circleKey = intent.getStringExtra(CIRCLE_KEY).orEmpty()
+            previousWeek = intent.getStringExtra(REPORT_WEEK) == today.weekStart().minusWeeks(1).toString()
+            if (page == 3) result = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
+            tab = page
+            navigation++
+        }
+        handled()
+    }
     LaunchedEffect(globalWeek) {
         if (globalWeek != null) {
             result = globalWeek
@@ -126,7 +146,7 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                                     windowInsets = WindowInsets(0)) {
                                     tabs.forEachIndexed { index, (title, icon) ->
                                         NavigationBarItem(
-                                            selected = index == tab, onClick = { result = null; tab = index },
+                                            selected = index == tab, onClick = { result = null; previousWeek = false; circleKey = ""; tab = index },
                                             icon = { Glyph(icon, modifier = Modifier.size(24.dp)) },
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -161,8 +181,8 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                             when {
                                 config.username.isEmpty() || config.journeyRoute.isEmpty() -> NameSetup(app.preferences, config, app.places)
                                 !config.onboarding -> Onboarding(installed, enabled, connected.connected, openAccessibility, app.preferences)
-                                tab == 3 -> GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it }
-                                else -> key(tab) {
+                                tab == 3 -> key(navigation) { GlobalScreen(app.global, config.username, config.countryCode, today, result) { result = it } }
+                                else -> key(tab, navigation) {
                                     Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 20.dp, bottom = 24.dp),
                                         verticalArrangement = Arrangement.spacedBy(20.dp)) {
                                         if (tab != 0) Text(if (tab == 2) "Friend Circle" else tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
@@ -171,9 +191,9 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
                                                 editingLimit, { editingLimit = it }) { tab = 4 }
                                             1 -> {
                                                 val baselines by app.stats.dayBaselines.collectAsStateWithLifecycle()
-                                                lifetime?.let { History(today, rows, live, baselines, it) }
+                                                lifetime?.let { History(today, rows, live, baselines, it, previousWeek) }
                                             }
-                                            2 -> CirclePage(app.circle, today, config.username)
+                                            2 -> CirclePage(app.circle, today, config.username, circleKey)
                                             4 -> {
                                                 SettingsScreen(config, enabled, connected, app.preferences, installed) {
                                                     settingsDisclosure = true

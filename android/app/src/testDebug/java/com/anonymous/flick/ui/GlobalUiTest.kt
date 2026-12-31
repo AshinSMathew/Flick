@@ -72,7 +72,11 @@ class GlobalUiTest {
     @Test fun disclosureRequiresAnExplicitChoice() {
         var consent: Boolean? = null
         compose.setContent { MaterialTheme { TrackingDisclosure({ consent = true }, { consent = false }) } }
-        compose.onNodeWithText("It never reads messages or on-screen text.", substring = true).assertExists()
+        compose.onNodeWithText(
+            "Flick uses Android's Accessibility Service to measure scrolling distance using app and window identifiers, " +
+                "scroll events, page changes and screen size, and to manage the floating counter. " +
+                "It never reads messages or on-screen text."
+        ).assertExists()
         assertNull(consent)
         compose.onNodeWithText("Not Now").performClick()
         assertEquals(false, consent)

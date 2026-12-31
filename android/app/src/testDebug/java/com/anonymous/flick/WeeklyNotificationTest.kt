@@ -145,23 +145,25 @@ class WeeklyNotificationTest {
 
     @Test fun deliversCompletedWeekOnlyOnceAndDeepLinksToIt() {
         val app = ApplicationProvider.getApplicationContext<Context>()
+        shadowOf(app as Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
         val prefs = app.getSharedPreferences("test-alert", Context.MODE_PRIVATE)
         val week = utcWeek().minusWeeks(2)
-        postGlobalResult(app, prefs, week, 128L)
+        val noon = week.plusDays(9).atTime(12,0).atZone(java.time.ZoneOffset.UTC)
+        postGlobalResult(app, prefs, week, 128L, noon)
         assertTrue(manager.activeNotifications.isEmpty())
         prefs.edit().putString("next", week.toString()).commit()
         postGlobalResult(app, prefs, utcWeek(), 128L)
         postGlobalResult(app, prefs, week, null)
         assertTrue(manager.activeNotifications.isEmpty())
-        postGlobalResult(app, prefs, week, 128L)
+        postGlobalResult(app, prefs, week, 128L, noon)
         val notification = manager.activeNotifications.single().notification
         assertTrue(notification.extras.getString(android.app.Notification.EXTRA_TEXT)!!.contains("#128"))
         val intent = shadowOf(notification.contentIntent).savedIntent
         assertEquals(MainActivity::class.java.name,intent.component!!.className)
         assertEquals(week.toString(),intent.getStringExtra(RESULT_WEEK))
         manager.cancelAll()
-        postGlobalResult(app,app.getSharedPreferences("test-alert",Context.MODE_PRIVATE), week, 128L)
+        postGlobalResult(app,app.getSharedPreferences("test-alert",Context.MODE_PRIVATE), week, 128L, noon)
         assertTrue(manager.activeNotifications.isEmpty())
     }
 }

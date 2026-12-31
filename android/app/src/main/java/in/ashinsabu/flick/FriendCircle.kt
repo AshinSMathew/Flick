@@ -2,9 +2,6 @@ package `in`.ashinsabu.flick
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.app.Notification
-import android.app.NotificationManager
-import android.app.NotificationChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.work.*
 import kotlinx.coroutines.Dispatchers
@@ -189,6 +186,22 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
         }
     }
 
+    suspend fun change(day: LocalDate): CircleChange? {
+        val snapshot = board()
+        return lock.withLock {
+            if (!active || day != LocalDate.now() || snapshot.code != summary()?.code) return@withLock null
+            val size = snapshot.members.size
+            val rank = snapshot.members.indexOfFirst { it.self && it.total != null } + 1L
+            val oldSize = prefs.getInt("size", -1)
+            val week = day.weekStart().toString()
+            val previous = if (prefs.getString("rankWeek", null) == week) prefs.getLong("rank",0) else 0
+            val result = prefs.getString("resultReady", null) == week && day == day.weekStart()
+            prefs.edit().putInt("size",size).putLong("rank",rank).putString("rankWeek",week)
+                .remove("resultReady").apply()
+            circleChange(id, oldSize, size, previous, rank, result)
+        }
+    }
+
     suspend fun leave() = lock.withLock {
         api().leave()
         clear()
@@ -196,6 +209,7 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
 
     private fun clear() {
         check(prefs.edit().clear().commit())
+        app.notices.cancel(Notice.Circle)
         WorkManager.getInstance(app).cancelAllWorkByTag(tag)
         app.circle.publish()
     }
@@ -223,27 +237,11 @@ internal class CircleAccount(private val app: FlickApp, private val id: String) 
                 return@withLock true
             }
             if (result.optBoolean("pending")) return@withLock false
-            val manager = app.getSystemService(NotificationManager::class.java)
-            if (!result.isNull("winner")) {
-                if (!manager.areNotificationsEnabled()) return@withLock true
-                val winner = result.getString("winner")
-                if ("title:$id" in app.blocked.value || "$id:$winner" in app.blocked.value) {
-                    prefs.edit().putString("announced", week).apply()
-                    return@withLock true
-                }
-                val channel = "circle_results"
-                manager.createNotificationChannel(NotificationChannel(channel, "Weekly winners",
-                    NotificationManager.IMPORTANCE_DEFAULT))
-                val message = if (result.isNull("total")) "Former member" else {
-                    "$winner won with ${formatDistance(result.getLong("total"))}!"
-                }
-                val notification = Notification.Builder(app, channel)
-                    .setSmallIcon(R.drawable.ic_notification_flick)
-                    .setContentTitle("${summary()?.name} · Weekly winner")
-                    .setContentText(message)
-                    .setAutoCancel(true)
-                    .build()
-                manager.notify("$resultTag-$week", 1, notification)
+            // Keep the result for the daytime check. Never store or display a winner's name.
+            val winner = result.optString("winner")
+            if (!result.isNull("winner") && !result.isNull("total") &&
+                "$id:$winner" !in app.blocked.value && "title:$id" !in app.blocked.value) {
+                prefs.edit().putString("resultReady", week).apply()
             }
             prefs.edit().putString("announced", week).commit()
         }

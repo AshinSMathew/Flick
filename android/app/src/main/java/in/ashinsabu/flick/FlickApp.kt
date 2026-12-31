@@ -37,6 +37,7 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val notices by lazy { NotificationCoordinator(this) }
     internal val roadJournal = MutableStateFlow<`in`.ashinsabu.flick.journey.Journal?>(null)
     internal val roadRetry = MutableStateFlow(0L)
     internal val roadRetryPending = MutableStateFlow(false)
@@ -81,6 +82,8 @@ class FlickApp : Application() {
         } catch (e: RuntimeException) {
             Log.w("Flick", "Network callback unavailable, using scheduled retries")
         }
+        scheduleNotices()
+        scope.launch { watchTracking() }
         scope.launch { limitNotifier.monitor() }
         scope.launch { monitorJourney() }
         scope.launch {
@@ -93,8 +96,10 @@ class FlickApp : Application() {
         listen(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 refreshDay()
-                if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED)
+                if (intent.action == Intent.ACTION_TIME_CHANGED || intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
                     scheduleUploads(reset = true)
+                    scheduleNotices()
+                }
                 scheduleMidnight()
             }
         }, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,

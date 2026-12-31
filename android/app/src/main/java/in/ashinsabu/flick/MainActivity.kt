@@ -21,8 +21,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
     private var globalWeek by androidx.compose.runtime.mutableStateOf<String?>(null)
 
+    private var destination by androidx.compose.runtime.mutableStateOf<Intent?>(null)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        destination = intent
         (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
         globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
     }
@@ -38,6 +41,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
         if (savedInstanceState == null) (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
+        if (savedInstanceState == null) destination = intent
         enableEdgeToEdge()
         manager.addAccessibilityStateChangeListener(listener)
         contentResolver.registerContentObserver(
@@ -45,7 +49,7 @@ class MainActivity : ComponentActivity() {
             false, permissionObserver,
         )
         setContent {
-            Flick(application as FlickApp, enabled, globalWeek, { globalWeek = null }) {
+            Flick(application as FlickApp, enabled, globalWeek, { globalWeek = null }, destination, { destination = null }) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
