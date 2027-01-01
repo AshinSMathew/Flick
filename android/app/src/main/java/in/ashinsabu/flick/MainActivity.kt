@@ -25,6 +25,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        routeNotification(intent.announcementRoute())
+    }
+
+    private fun routeNotification(intent: Intent) {
         destination = intent
         (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
         globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
@@ -39,9 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) globalWeek = resultWeek(intent.getStringExtra(RESULT_WEEK))?.toString()
-        if (savedInstanceState == null) (application as FlickApp).journeyFocus.value = intent.getStringExtra(JOURNEY_FOCUS)
-        if (savedInstanceState == null) destination = intent
+        if (savedInstanceState == null) routeNotification(intent.announcementRoute())
         enableEdgeToEdge()
         manager.addAccessibilityStateChangeListener(listener)
         contentResolver.registerContentObserver(
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshPermission()
         (application as FlickApp).apply {
+            announcements.refresh()
             recoverUploads()
             limitNotifier.refreshPermission()
         }

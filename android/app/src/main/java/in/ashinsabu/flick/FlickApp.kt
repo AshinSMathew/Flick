@@ -37,6 +37,7 @@ data class TrackingStatus(
 )
 
 class FlickApp : Application() {
+    internal val announcements by lazy { AnnouncementRegistration(this) }
     internal val notices by lazy { NotificationCoordinator(this) }
     internal val roadJournal = MutableStateFlow<`in`.ashinsabu.flick.journey.Journal?>(null)
     internal val roadRetry = MutableStateFlow(0L)
@@ -67,6 +68,8 @@ class FlickApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        createAnnouncementsChannel()
+        announcements.refresh()
         scheduleUploads()
         scope.launch(Dispatchers.IO) {
             // Remove only the obsolete extracted indexes on upgrade.

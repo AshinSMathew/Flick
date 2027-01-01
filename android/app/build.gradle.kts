@@ -1,10 +1,27 @@
 import java.util.Properties
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
     kotlin("android")
     kotlin("plugin.compose")
     id("com.google.devtools.ksp")
+    id("com.google.gms.google-services") apply false
+}
+
+// The regular debug app has a distinct ID and needs its own Firebase client.
+val firebaseConfig = file("google-services.json")
+if (firebaseConfig.isFile) {
+    val json = JsonSlurper().parseText(firebaseConfig.readText()) as Map<*, *>
+    val packages = (json["client"] as List<*>).map {
+        val info = (it as Map<*, *>)["client_info"] as Map<*, *>
+        (info["android_client_info"] as? Map<*, *>)?.get("package_name")
+    }
+    require("in.ashinsabu.flick" in packages) { "Register in.ashinsabu.flick in google-services.json" }
+    apply(plugin = "com.google.gms.google-services")
+    if ("in.ashinsabu.flick.debug" !in packages) {
+        tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
+    }
 }
 
 val localProperties = Properties().apply {
@@ -35,8 +52,8 @@ android {
         applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 20
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.5.6")
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 21
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.6.0")
         val photon = (localProperties.getProperty("FLICK_PHOTON_URL")
             ?: providers.gradleProperty("FLICK_PHOTON_URL").orNull
             ?: "https://photon.komoot.io").trim().trimEnd('/')
@@ -65,6 +82,12 @@ android {
         applicationIdSuffix = ".debug"
         manifestPlaceholders["adMobAppId"] = "ca-app-pub-3940256099942544~3347511713"
         buildConfigField("String", "BANNER_AD_UNIT_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+    }
+    // Test the registered production package on a spare device, using debug signing and test ads.
+    buildTypes.create("fcmDebug") {
+        initWith(buildTypes.getByName("debug"))
+        applicationIdSuffix = null
+        matchingFallbacks += "debug"
     }
     val releaseKey = signingConfigs.create("privateRelease") {
         storeFile = System.getenv("SCROLL_STORE_FILE")?.let { file(it) }
@@ -105,6 +128,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
     // The full SDK contains Kotlin 2.4 metadata incompatible with Flick's Kotlin 2.0 compiler.
     val adsVersion = "25.6.0"
     implementation("com.google.android.gms:play-services-ads-api:$adsVersion")
