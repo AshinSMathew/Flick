@@ -15,9 +15,11 @@ import kotlinx.coroutines.Job
 internal const val JOURNEY_FOCUS = "journey_discovery"
 private const val CHANNEL = "journey_arrivals"
 
+private val arrivalCategories = setOf("City", "Capital", "Town", "Municipality", "Village")
+
 // A radius match is useful on the map, but is not evidence of arrival.
 internal fun Discovery.arrived(total: Long) = status == "pending" && distance <= total && !near &&
-    city.kind != "hamlet" && city.category in setOf("City", "Capital", "Town", "Municipality", "Village")
+    city.kind != "hamlet" && city.category in arrivalCategories
 
 internal suspend fun FlickApp.monitorJourney() = withContext(Dispatchers.IO) {
     val manager = getSystemService(NotificationManager::class.java)

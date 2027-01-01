@@ -25,7 +25,6 @@ import `in`.ashinsabu.flick.TrackingStatus
 import `in`.ashinsabu.flick.data.Preferences
 import `in`.ashinsabu.flick.data.Settings
 import `in`.ashinsabu.flick.data.ThemeChoice
-import `in`.ashinsabu.flick.journey.City
 import `in`.ashinsabu.flick.journey.Journal
 import `in`.ashinsabu.flick.journey.PlaceIndex
 import `in`.ashinsabu.flick.journey.Route

@@ -64,7 +64,7 @@ internal class FriendCircle(private val app: FlickApp) {
     private val index = app.getSharedPreferences("circle_index", Context.MODE_PRIVATE)
     private val circles = mutableMapOf<String, CircleAccount>()
     private val changes = Mutex()
-    private val ids get() = index.getStringSet("ids", null)?.toList() ?: listOf(ORIGINAL)
+    private val ids get() = index.getStringSet("ids", null)?.toSet() ?: setOf(ORIGINAL)
     val configured get() = account(ORIGINAL).configured
     val joined = MutableStateFlow<List<JoinedCircle>>(emptyList())
 
@@ -90,7 +90,7 @@ internal class FriendCircle(private val app: FlickApp) {
             }
             val item = account(id)
             item.enroll(create, username, input)
-            check(index.edit().putStringSet("ids", (ids + id).toSet()).remove(request).commit())
+            check(index.edit().putStringSet("ids", ids + id).remove(request).commit())
             publish()
             item.schedule()
             item.checkWinner()
@@ -103,7 +103,7 @@ internal class FriendCircle(private val app: FlickApp) {
         changes.withLock {
             val pending = index.all.filterKeys { it.startsWith("join:") || it.startsWith("create:") }
                 .values.filterIsInstance<String>()
-            for (id in (ids + pending).distinct()) {
+            for (id in ids + pending) {
                 val member = account(id)
                 if (member.active || id in pending) member.leave()
             }
@@ -115,7 +115,7 @@ internal class FriendCircle(private val app: FlickApp) {
     suspend fun leave(id: String) = withContext(Dispatchers.IO) {
         changes.withLock {
             account(id).leave()
-            check(index.edit().putStringSet("ids", (ids - id).toSet()).commit())
+            check(index.edit().putStringSet("ids", ids - id).commit())
             publish()
         }
     }

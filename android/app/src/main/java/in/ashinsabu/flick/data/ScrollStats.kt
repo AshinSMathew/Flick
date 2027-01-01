@@ -257,7 +257,10 @@ class ScrollStatsRepository(private val db: FlickDatabase, private val scope: Co
 
 
     private fun publishToday() {
-        val today = committed.values.filter { it.date == visibleDay }.associateBy { it.packageId }.toMutableMap()
+        val today = mutableMapOf<String, DailyScrollStats>()
+        for (row in committed.values) {
+            if (row.date == visibleDay) today[row.packageId] = row
+        }
         for (row in pending.values) {
             if (row.date == visibleDay) today[row.packageId] = today[row.packageId]?.add(row) ?: row
         }

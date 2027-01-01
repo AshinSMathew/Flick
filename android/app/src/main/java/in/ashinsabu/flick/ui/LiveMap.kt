@@ -108,7 +108,7 @@ internal class LiveMap(
             }
             native.addOnMapClickListener { at ->
                 val tap = native.projection.toScreenLocation(at)
-                val closest = markers.map { event ->
+                val closest = markers.asSequence().map { event ->
                     val p = native.projection.toScreenLocation(event.city.at.latLng())
                     event to hypot(tap.x-p.x,tap.y-p.y)
                 }.minByOrNull { it.second }
@@ -258,8 +258,9 @@ internal class LiveMap(
         val marker = "${visits.size}/$current"
         if (marker != lastMarker) {
             lastMarker = marker
-            markers = listOf(Discovery(route.origin.copy(at=route.points.first()),0,false)) + visits.subList(max(0,current-27),current+1)
-            val coords = markers.drop(1).map { it.city.at.coordinate() }
+            val recent = visits.subList(max(0, current - 27), current + 1)
+            markers = listOf(Discovery(route.origin.copy(at = route.points.first()), 0, false)) + recent
+            val coords = recent.map { it.city.at.coordinate() }
             sources.getValue("stops").setGeoJson(if (coords.isEmpty()) EMPTY_GEO else
                 geoFeature("MultiPoint",coords.joinToString(",","[","]")))
         }

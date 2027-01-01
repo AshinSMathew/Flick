@@ -105,11 +105,10 @@ open class FlickAccessibilityService : AccessibilityService() {
     private fun updatePreferences(settings: Settings?) {
         val previous = prefs
         prefs = settings
-        if (previous?.tracking != settings?.tracking ||
-            previous?.accessibilityConsent != settings?.accessibilityConsent) {
-            current = CounterWindow()
-        }
-        if (previous?.accessibilityConsent != settings?.accessibilityConsent || previous?.tracking != settings?.tracking || previous?.paused != settings?.paused ||
+        val trackingChanged = previous?.tracking != settings?.tracking ||
+            previous?.accessibilityConsent != settings?.accessibilityConsent
+        if (trackingChanged) current = CounterWindow()
+        if (trackingChanged || previous?.paused != settings?.paused ||
             previous?.apps != settings?.apps || previous?.onboarding != settings?.onboarding
         ) {
             updateEventFilter()
@@ -314,7 +313,7 @@ open class FlickAccessibilityService : AccessibilityService() {
         if (id != null && settings != null) {
             if (failedOverlay && overlayCheck?.isActive == true) return
             failedOverlay = !controller.render(settings, display.frame, overlayLabel(id),
-                rows.sumOf { it.total }, rows.filter { it.packageId == id }.sumOf { it.total })
+                rows.sumOf { it.total }, rows.firstOrNull { it.packageId == id }?.total ?: 0L)
             if (failedOverlay) scheduleOverlayCheck()
         } else {
             overlayCheck?.cancel()

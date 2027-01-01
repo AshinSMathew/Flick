@@ -104,7 +104,7 @@ class ScrollDetector {
         val comparable = prior?.takeIf {
             it.y >= 0 && sample.y >= 0 && (it.maxY <= 0 || it.y <= it.maxY) &&
                 (sample.maxY <= 0 || sample.y <= sample.maxY) &&
-                (it.count == sample.count || sample.count > it.count)
+                sample.count >= it.count
         }
         val dx = sample.dx?.takeUnless { it == -1 }?.toLong()
             ?: prior?.takeIf { it.x >= 0 && sample.x >= 0 }?.let { sample.x.toLong() - it.x } ?: 0

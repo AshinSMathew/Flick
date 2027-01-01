@@ -87,7 +87,6 @@ internal class AnnouncementRegistration(private val app: Context) {
             pending = null
             if (task.isSuccessful) {
                 prefs.edit().putString(TOPIC, key).apply()
-                if (BuildConfig.DEBUG) Log.d(TAG, "Subscribed to $TOPIC")
             } else Log.w(TAG, "Announcement subscription pending a later retry")
         }
     }

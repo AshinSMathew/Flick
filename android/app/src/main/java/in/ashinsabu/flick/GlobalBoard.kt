@@ -121,7 +121,9 @@ internal class GlobalBoard(private val app: FlickApp) {
     private fun stopAlerts() {
         prefs.edit().remove("rankWeek").remove("rank").apply()
         work.cancelAllWorkByTag(ALERT)
-        manager.activeNotifications.filter { it.tag == ALERT }.forEach { manager.cancel(ALERT, it.id) }
+        for (notification in manager.activeNotifications) {
+            if (notification.tag == ALERT) manager.cancel(ALERT, notification.id)
+        }
     }
 
     suspend fun leave() = withContext(Dispatchers.IO) {

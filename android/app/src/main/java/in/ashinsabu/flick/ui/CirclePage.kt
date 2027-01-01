@@ -87,7 +87,8 @@ internal fun CirclePage(circle: FriendCircle, today: LocalDate, username: String
         }
     }
     if (joined.isEmpty()) Body("Create a circle to compete with friends each week.")
-    joined.sortedByDescending { it.key == latest }.forEach { item ->
+    val ordered = remember(joined, latest) { joined.sortedByDescending { it.key == latest } }
+    ordered.forEach { item ->
         key(item.key) {
             val account = circle.account(item.key)
             ExpandablePanel(if ("title:" + item.key in blocked) "Blocked circle" else item.name, Mark.Friends, open = item.key == latest || item.code.isEmpty()) {

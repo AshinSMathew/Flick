@@ -277,7 +277,10 @@ private fun Podium(leaders: List<PublicRank>) {
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                leaders.sortedBy { if (it.rank == 2L && leaders.size == 3) 0 else it.rank.toInt() }.forEach { row ->
+                val podium = remember(leaders) {
+                    leaders.sortedBy { if (leaders.size == 3 && it.rank == 2L) 0 else it.rank.toInt() }
+                }
+                podium.forEach { row ->
                     val medal = colors[row.rank.toInt()-1]
                     Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = medal.copy(alpha=.15f)) {
                         GlobalItem(row.reference, row.name) {

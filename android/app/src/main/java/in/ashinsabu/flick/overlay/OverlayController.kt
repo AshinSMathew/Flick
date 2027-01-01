@@ -39,7 +39,7 @@ class OverlayController(
     private lateinit var appDistance: TextView
     private lateinit var pauseButton: TextView
     private lateinit var params: WindowManager.LayoutParams
-    private var safe = Rect()
+    private val safe = Rect()
     private var xFraction = 1f
     private var yFraction = .15f
     private var scale = 1f
@@ -61,7 +61,7 @@ class OverlayController(
         val layoutChanged = created || safe != bounds || scale != settings.size ||
             (!dragging && savedPositionChanged) || distance.text != totalText ||
             (detail.visibility == View.VISIBLE && (appDistance.text != subtotalText || pauseButton.text != pauseText))
-        safe = Rect(bounds)
+        safe.set(bounds)
         scale = settings.size.coerceIn(.8f, 1.3f)
         if (!dragging && (created || savedPositionChanged)) {
             xFraction = settings.x

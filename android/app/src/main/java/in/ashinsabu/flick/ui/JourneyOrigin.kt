@@ -148,9 +148,13 @@ internal fun PlaceField(label: String, selected: City?, index: PlaceIndex, expan
                                     select(city)
                                 }.padding(horizontal = 15.dp, vertical = 9.dp)) {
                                     Text(city.name, style = meterType.titleMedium)
-                                    Text(listOf(city.region, city.country).filter { it.isNotBlank() && it != city.name }
-                                        .distinct().joinToString(", ").ifBlank { city.country },
-                                        style = meterType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val subtitle = remember(city) {
+                                        listOf(city.region, city.country)
+                                            .filter { it.isNotBlank() && it != city.name }
+                                            .distinct().joinToString(", ").ifBlank { city.country }
+                                    }
+                                    Text(subtitle, style = meterType.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
