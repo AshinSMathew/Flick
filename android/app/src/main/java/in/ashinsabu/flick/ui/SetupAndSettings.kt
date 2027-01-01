@@ -34,10 +34,6 @@ private const val trackingDisclosure =
     "Flick uses Android's Accessibility Service to measure scrolling distance using app and window identifiers, " +
     "scroll events, page changes and screen size, and to manage the floating counter. It never reads messages or on-screen text."
 
-private const val onboardingDisclosure = trackingDisclosure + "\n\n" +
-    "Per-app totals stay on this phone. If you join a circle or Global, Flick sends your username and completed daily totals to Supabase for rankings. Global also shares your chosen country.\n\n" +
-    "Pause on Home or turn off tracking or accessibility in Settings. If you decline, automatic measurement and the widget stay off. You can still view saved statistics."
-
 @Composable
 internal fun TrackingDisclosure(agree: () -> Unit, decline: () -> Unit) {
     AlertDialog(onDismissRequest = decline, title = { Text("How Flick measures scrolling") },
@@ -80,7 +76,6 @@ internal fun Onboarding(installed: Set<String>, enabled: Boolean, connected: Boo
         when (step) {
             1 -> {
                 Text("Set up accessibility", style = MaterialTheme.typography.headlineMedium)
-                Body(onboardingDisclosure)
                 Button(onClick = {
                     prefs.consentToTracking(true)
                     step = 2

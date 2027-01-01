@@ -1,13 +1,8 @@
 package `in`.ashinsabu.flick.ui
 
-import android.Manifest
 import android.content.Intent
 import androidx.core.net.toUri
-import android.content.pm.PackageManager
-import android.os.Build
 import android.provider.Settings as AndroidSettings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,13 +16,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.ashinsabu.flick.LIMIT_CHANNEL
-import `in`.ashinsabu.flick.FlickApp
 import `in`.ashinsabu.flick.data.*
 import `in`.ashinsabu.flick.limitNotificationsAllowed
 
 @Composable
 internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<String>, dismiss: () -> Unit) {
-    val context = LocalContext.current
     var overall by rememberSaveable { mutableStateOf(config.dailyLimitMetres.toString()) }
     val labels = LocalCatalog.current
     val limits = config.apps.intersect(installed).sortedBy { labels[it]?.lowercase() }.map(::LimitScope)
@@ -36,14 +29,6 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<St
                 rememberSaveable { mutableStateOf(scope.metres(config)?.toString().orEmpty()) }
             }
         }
-    var denied by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
-        if (granted) {
-            (context.applicationContext as FlickApp).limitNotifier.refreshPermission()
-            dismiss()
-        }
-    }
     val valid = overall.toIntOrNull() in limitRange &&
         limits.values.all { it.value.isEmpty() || it.value.toIntOrNull() in limitRange }
     AlertDialog(
@@ -56,19 +41,16 @@ internal fun LimitDialog(config: Settings, prefs: Preferences, installed: Set<St
                 limits.forEach { (scope, field) ->
                     LimitInput(labels[scope.packageId] ?: scope.label, field.value) { field.value = it }
                 }
-                if (denied || Build.VERSION.SDK_INT < 33 || context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) NotificationAccess()
+                NotificationAccess()
             }
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
                 prefs.saveLimits(overall.toInt(), limits.mapValues { it.value.value.toIntOrNull() })
-                if (!denied && Build.VERSION.SDK_INT >= 33 &&
-                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else dismiss()
+                dismiss()
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text(if (denied) "Close" else "Cancel") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
     )
 }
 

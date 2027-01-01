@@ -129,10 +129,13 @@ fun Flick(app: FlickApp, permission: StateFlow<Boolean>, globalWeek: String?,
             }
             val waitingStats = needsStats && lifetime == null
             val loading = config == null || loaded == null || waitingStats
+            val permissionSettled = notificationPermissionSettled(
+                app, ready = !loading && !showDisclosure && !editingLimit
+            )
             val showBanner = navigationBannerEligible(
                 tab = tab,
                 setupComplete = showNavigation && !config?.journeyRoute.isNullOrEmpty(),
-                disclosureResolved = !showDisclosure,
+                disclosureResolved = !showDisclosure && permissionSettled,
                 dashboardReady = !loading && globalWeek == null,
                 editingLimit = editingLimit,
             )

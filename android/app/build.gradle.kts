@@ -52,8 +52,8 @@ android {
         applicationId = "in.ashinsabu.flick"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 21
-        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.6.0")
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 22
+        versionName = providers.gradleProperty("releaseVersion").getOrElse("1.6.1")
         val photon = (localProperties.getProperty("FLICK_PHOTON_URL")
             ?: providers.gradleProperty("FLICK_PHOTON_URL").orNull
             ?: "https://photon.komoot.io").trim().trimEnd('/')
